@@ -28,35 +28,12 @@ pub enum Classification {
         rtk_equivalent: &'static str,
         category: &'static str,
         estimated_savings_pct: f64,
-        status: super::report::RtkStatus,
+        status: super::rules::RtkStatus,
     },
     Unsupported {
         base_command: String,
     },
     Ignored,
-}
-
-/// Average token counts per category for estimation when no output_len available.
-pub fn category_avg_tokens(category: &str, subcmd: &str) -> usize {
-    match category {
-        "Git" => match subcmd {
-            "log" | "diff" | "show" => 200,
-            _ => 40,
-        },
-        "Cargo" => match subcmd {
-            "test" => 500,
-            _ => 150,
-        },
-        "Tests" => 800,
-        "Files" => 100,
-        "Build" => 300,
-        "Infra" => 120,
-        "Network" => 150,
-        "GitHub" => 200,
-        "GitLab" => 200,
-        "PackageManager" => 150,
-        _ => 150,
-    }
 }
 
 static REGEX_SET: LazyLock<RegexSet> = LazyLock::new(|| {
@@ -268,14 +245,14 @@ pub fn classify_command(cmd: &str) -> Classification {
                     .iter()
                     .find(|(s, _)| *s == subcmd)
                     .map(|(_, st)| *st)
-                    .unwrap_or(super::report::RtkStatus::Existing);
+                    .unwrap_or(super::rules::RtkStatus::Existing);
 
                 // A passthrough subcommand runs unfiltered, so it cannot save
                 // anything. Deriving that from the status keeps the two from
                 // drifting: a rule that marks a subcommand passthrough without
                 // also zeroing its entry in `subcmd_savings` would otherwise
                 // inherit the rule's headline percentage.
-                let savings = if status == super::report::RtkStatus::Passthrough {
+                let savings = if status == super::rules::RtkStatus::Passthrough {
                     0.0
                 } else {
                     rule.subcmd_savings
@@ -287,10 +264,10 @@ pub fn classify_command(cmd: &str) -> Classification {
 
                 (savings, status)
             } else {
-                (rule.savings_pct, super::report::RtkStatus::Existing)
+                (rule.savings_pct, super::rules::RtkStatus::Existing)
             }
         } else {
-            (rule.savings_pct, super::report::RtkStatus::Existing)
+            (rule.savings_pct, super::rules::RtkStatus::Existing)
         };
 
         Classification::Supported {
@@ -346,20 +323,6 @@ pub fn has_heredoc(cmd: &str) -> bool {
     tokenize(cmd)
         .iter()
         .any(|t| t.kind == TokenKind::Redirect && t.value.starts_with("<<"))
-}
-
-pub fn split_command_chain(cmd: &str) -> Vec<&str> {
-    let trimmed = cmd.trim();
-    if trimmed.is_empty() {
-        return vec![];
-    }
-
-    // Lexer-based for `<<`; string-based for `$((` (lexer splits it across tokens).
-    if has_heredoc(trimmed) || trimmed.contains("$((") {
-        return vec![trimmed];
-    }
-
-    split_on_operators(trimmed, true)
 }
 
 fn normalize_php_tool_command(cmd: &str) -> String {
@@ -600,91 +563,6 @@ const RTK_DISABLED_NAME: &str = "RTK_DISABLED";
 pub(crate) fn is_rtk_disabled_word(word: &str) -> bool {
     word.strip_prefix(RTK_DISABLED_NAME)
         .is_some_and(|rest| rest.starts_with('=') || rest.starts_with("+="))
-}
-
-/// Whether a token is allowed in an analytics env/sudo prefix before/after
-/// `RTK_DISABLED=`. Deliberately shallow: no sudo flag-arity table — only
-/// `sudo`, `env`, `KEY=VALUE`, and `-flags`. Value-taking sudo options like
-/// `-u root` are therefore not treated as a bypass prefix (see #3808 review).
-fn is_analytics_env_wrapper_token(value: &str) -> bool {
-    value == "sudo" || value == "env" || value.contains('=') || value.starts_with('-')
-}
-
-/// Strip an `RTK_DISABLED=` prefix for analytics, including a shallow `sudo` /
-/// `env` / assign / `-flag` wrapper around it.
-///
-/// Unlike [`strip_disabled_prefix`] (rewrite path), this recognizes
-/// `sudo RTK_DISABLED=1 …` and `RTK_DISABLED=1 sudo …` so discover can find
-/// them; whether one counts as a bypass is `judge_disabled_segment`'s call. It is intentionally stricter than a full shell parse:
-/// - never looks past `|` / `&&` / other non-`Arg` tokens for `RTK_DISABLED=`
-/// - prefix before `RTK_DISABLED=` may only be wrapper tokens (above)
-/// - after `RTK_DISABLED=`, takes the first non-wrapper command word and
-///   stops — no scanning into wrapper arguments (`ssh host docker …`)
-pub fn strip_disabled_prefix_for_analytics(cmd: &str) -> (&str, &str) {
-    let trimmed = cmd.trim();
-    let tokens = tokenize(trimmed);
-
-    let mut disabled_index = None;
-    for (i, token) in tokens.iter().enumerate() {
-        // A non-`Arg` token (operator, redirect) ends the prefix: an
-        // `RTK_DISABLED=` after it belongs to another command.
-        if token.kind != TokenKind::Arg {
-            break;
-        }
-        if is_rtk_disabled_word(&token.value) {
-            disabled_index = Some(i);
-            break;
-        }
-        if !is_analytics_env_wrapper_token(&token.value) {
-            // A real command word before RTK_DISABLED= (e.g. `docker run -e
-            // RTK_DISABLED=1 …`) — not an RTK bypass prefix.
-            return strip_disabled_prefix(trimmed);
-        }
-    }
-
-    let Some(disabled_index) = disabled_index else {
-        return strip_disabled_prefix(trimmed);
-    };
-
-    // Walk past RTK_DISABLED= and any remaining wrapper tokens; the next Arg
-    // is the command word. If it isn't Supported, give up — do not keep
-    // searching for an inner Supported command (ssh/xargs/watch/script args).
-    let mut i = disabled_index + 1;
-    while i < tokens.len() {
-        let token = &tokens[i];
-        if token.kind != TokenKind::Arg {
-            break;
-        }
-        if is_analytics_env_wrapper_token(&token.value) {
-            i += 1;
-            continue;
-        }
-        let candidate = trimmed[token.offset..].trim();
-        if matches!(
-            classify_command(candidate),
-            Classification::Supported { .. }
-        ) {
-            return (&trimmed[..token.offset], candidate);
-        }
-        break;
-    }
-
-    strip_disabled_prefix(trimmed)
-}
-
-/// Whether some command of `cmd` has `RTK_DISABLED=` in its env prefix, with a command behind it.
-///
-/// `gain` has no coverage gate, so this stays on the syntactic rewrite-path stripper; the
-/// wrapper-aware peel is for discover, where the gate judges it. `gain` hands over a whole line,
-/// so each of its commands is read as the rewrite reads it: `RTK_DISABLED=1; git status` has a
-/// command behind the `;` that is rewritten, and `A=1;RTK_DISABLED=1 git status` has one that is
-/// not.
-pub fn cmd_has_rtk_disabled_prefix(cmd: &str) -> bool {
-    // A line without the name has no such prefix, and that is nearly every line: no need to lex it.
-    cmd.contains(RTK_DISABLED_NAME)
-        && split_command_chain(cmd)
-            .into_iter()
-            .any(|segment| prefix_contains_rtk_disabled(strip_disabled_prefix(segment).0))
 }
 
 /// Split the leading `env` and `NAME=value` assignments off a command, as
@@ -994,10 +872,7 @@ pub fn rewrite_command(
 /// against the same config in a loop can compile once and reuse — instead of
 /// recompiling `exclude_commands` regexes on every single call. `rewrite_command`
 /// itself is the right entry point for a one-off check (real hook invocations,
-/// `rtk rewrite`, tests); this exists for `rtk discover`'s estimate-coverage
-/// fallback, which calls this once per historical command scanned (the same
-/// compile-once-per-run pattern this PR already applies to permission rules —
-/// see `discover::PermissionRules` — and hook-install status).
+/// `rtk rewrite`, tests).
 pub(crate) fn rewrite_command_precompiled(
     cmd: &str,
     compiled: &[ExcludePattern],
@@ -2647,7 +2522,7 @@ fn strip_word_prefix<'a>(cmd: &'a str, prefix: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::report::RtkStatus;
+    use super::super::rules::RtkStatus;
     use super::*;
     use crate::core::test_isolation;
 
@@ -2729,17 +2604,16 @@ mod tests {
         );
     }
 
-    // Three compound-command segmenters look at the same kind of input for
+    // Two compound-command segmenters look at the same kind of input for
     // different, deliberate purposes — split_for_permissions (the permission
-    // gate, most conservative), split_on_operators/split_command_chain
-    // (analytics/discovery classification), and rewrite_compound's inline
-    // token walk (actual rewrite). See the comparison table on
+    // gate, most conservative) and rewrite_compound's inline token walk
+    // (actual rewrite). See the comparison table on
     // split_for_permissions's doc comment. These tests pin today's actual,
     // intentionally-divergent behavior for each, side by side, so a future
     // edit to any one of them that accidentally drifts its policy fails here
-    // immediately instead of silently diverging further from the other two.
+    // immediately instead of silently diverging further from the other.
     mod segmenter_consistency {
-        use super::{rewrite_command_no_prefixes, split_command_chain};
+        use super::rewrite_command_no_prefixes;
         use crate::discover::lexer::split_for_permissions;
 
         #[test]
@@ -2747,8 +2621,6 @@ mod tests {
             let cmd = "git status & rm -rf ~";
             // Permission gate: splits on background `&` — both sides checked independently.
             assert_eq!(split_for_permissions(cmd), vec!["git status", "rm -rf ~"]);
-            // Analytics: does not split on `&` at all (only Operator/Pipe kinds).
-            assert_eq!(split_command_chain(cmd), vec!["git status & rm -rf ~"]);
             // Rewrite: does split on `&` (each side is its own rtk-rewrite
             // candidate), but only "git status" is a known rtk command family —
             // "rm -rf ~" has no rtk equivalent, so it's left unprefixed, not
@@ -2766,12 +2638,6 @@ mod tests {
             assert_eq!(
                 split_for_permissions(cmd),
                 vec!["git status", "cargo build"]
-            );
-            // Analytics: does not treat `(`/`)` as boundaries, only splits on `;` —
-            // the parens stay glued to the segment text on each side.
-            assert_eq!(
-                split_command_chain(cmd),
-                vec!["(git status", "cargo build)"]
             );
             // Rewrite: same non-splitting-on-parens behavior. The leading `(`
             // glued to "git status" defeats rewrite_segment's own command
@@ -2794,10 +2660,6 @@ mod tests {
                 split_for_permissions(cmd),
                 vec!["git status", "grep x", "cargo build"]
             );
-            // Analytics: split_command_chain stops entirely at the first `|`,
-            // discarding everything after it (including the later `&&` clause) —
-            // it only needs to classify what's in front of the pipe.
-            assert_eq!(split_command_chain(cmd), vec!["git status"]);
             // Rewrite: pipelines are handled specially (rewrite_pipeline_final_stage),
             // and clauses after the pipeline are still walked and rewritten.
             assert_eq!(
@@ -2813,11 +2675,6 @@ mod tests {
             assert_eq!(
                 split_for_permissions(cmd),
                 vec!["git status", "cargo build"]
-            );
-            // Analytics: keeps the redirect attached to the segment.
-            assert_eq!(
-                split_command_chain(cmd),
-                vec!["git status 2>&1", "cargo build"]
             );
             // Rewrite: also keeps the redirect — rewritten output must
             // reproduce the command's actual shape, redirect included.
@@ -3622,40 +3479,6 @@ mod tests {
     fn test_done_still_ignored_exact() {
         // Bare "done" (shell keyword) should still be ignored
         assert_eq!(classify_command("done"), Classification::Ignored);
-    }
-
-    #[test]
-    fn test_split_chain_and() {
-        assert_eq!(split_command_chain("a && b"), vec!["a", "b"]);
-    }
-
-    #[test]
-    fn test_split_chain_semicolon() {
-        assert_eq!(split_command_chain("a ; b"), vec!["a", "b"]);
-    }
-
-    #[test]
-    fn test_split_pipe_first_only() {
-        assert_eq!(split_command_chain("a | b"), vec!["a"]);
-    }
-
-    #[test]
-    fn test_split_single() {
-        assert_eq!(split_command_chain("git status"), vec!["git status"]);
-    }
-
-    #[test]
-    fn test_split_quoted_and() {
-        assert_eq!(
-            split_command_chain(r#"echo "a && b""#),
-            vec![r#"echo "a && b""#]
-        );
-    }
-
-    #[test]
-    fn test_split_heredoc_no_split() {
-        let cmd = "cat <<'EOF'\nhello && world\nEOF";
-        assert_eq!(split_command_chain(cmd), vec![cmd]);
     }
 
     #[test]
@@ -8217,67 +8040,6 @@ mod tests {
 
     // --- #508: RTK_DISABLED detection helpers ---
 
-    #[test]
-    fn test_cmd_has_rtk_disabled_prefix() {
-        assert!(cmd_has_rtk_disabled_prefix("RTK_DISABLED=1 git status"));
-        assert!(cmd_has_rtk_disabled_prefix(
-            "FOO=1 RTK_DISABLED=1 cargo test"
-        ));
-        assert!(cmd_has_rtk_disabled_prefix(
-            "RTK_DISABLED=true git log --oneline"
-        ));
-        // `gain`'s warning has no coverage gate, so this predicate stays purely
-        // syntactic (`split_env_prefix`): a `sudo`-first bypass is not counted there.
-        // The wrapper-aware peel is discover-only, where the gate can judge it.
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo RTK_DISABLED=1 docker ps"
-        ));
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo -E RTK_DISABLED=1 docker ps"
-        ));
-        assert!(cmd_has_rtk_disabled_prefix("RTK_DISABLED=1 sudo docker ps"));
-        assert!(cmd_has_rtk_disabled_prefix(
-            "RTK_DISABLED=1 sudo -E docker ps"
-        ));
-        assert!(!cmd_has_rtk_disabled_prefix("git status"));
-        assert!(!cmd_has_rtk_disabled_prefix("rtk git status"));
-        assert!(!cmd_has_rtk_disabled_prefix("SOME_VAR=1 git status"));
-        assert!(!cmd_has_rtk_disabled_prefix("sudo docker ps"));
-
-        // Leading RTK_DISABLED= still reports true via strip_disabled_prefix
-        // fallthrough when the command word is unsupported (pre-existing gain
-        // behavior). Discover only counts Supported actual commands, so this
-        // does not create a false bypass example — see analytics strip tests
-        // for the "do not peel into docker/git" guarantee.
-        assert!(cmd_has_rtk_disabled_prefix(
-            "RTK_DISABLED=1 ssh host docker ps"
-        ));
-
-        // sudo-wrapped disabled + unsupported command word: rewrite helper does
-        // not strip sudo, so this is not a detected bypass prefix.
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo -E RTK_DISABLED=1 ./deploy.sh docker ps"
-        ));
-
-        // KuSh #3808: sudo -flag must not make later -e RTK_DISABLED= a prefix.
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo -E docker run -e RTK_DISABLED=1 myimage npm run build"
-        ));
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo docker run -e RTK_DISABLED=1 myimage npm run build"
-        ));
-
-        // KuSh #3808: do not look past && (gain passes unsplit lines).
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo -E ls && docker run -e RTK_DISABLED=1 img git status"
-        ));
-
-        // Shallow parse: value-taking sudo flags (`-u root`) are not a prefix.
-        assert!(!cmd_has_rtk_disabled_prefix(
-            "sudo -E -u root RTK_DISABLED=1 docker ps"
-        ));
-    }
-
     /// The variable is an assignment word of the prefix, not text anywhere in it: a quoted
     /// value that mentions it, or a name that merely ends with it, disables nothing.
     #[test]
@@ -8305,21 +8067,6 @@ mod tests {
         ] {
             assert!(!prefix_contains_rtk_disabled(prefix), "{prefix:?}");
         }
-    }
-
-    /// Both readers of an env prefix, `rtk gain`'s and `rtk discover`'s, see a message that
-    /// only mentions the variable as data, in a prefix with a command behind it.
-    #[test]
-    fn test_quoted_rtk_disabled_data_is_not_a_bypass() {
-        let message = "MSG='use RTK_DISABLED=1' git status";
-
-        assert!(!cmd_has_rtk_disabled_prefix(message));
-        assert!(!prefix_contains_rtk_disabled(
-            strip_disabled_prefix_for_analytics(message).0
-        ));
-        assert!(cmd_has_rtk_disabled_prefix(
-            "MSG='use RTK_DISABLED=1' RTK_DISABLED=1 git status"
-        ));
     }
 
     /// The readers of a quoted shell wrapper (what a rewrite reaches, what the permission gate
@@ -8472,27 +8219,6 @@ mod tests {
         }
     }
 
-    /// `gain` reads a whole line, command by command, as the rewrite does: an assignment with no
-    /// command behind it disables nothing, a newline ends an assignment as a blank does, and an
-    /// `RTK_DISABLED=` counts wherever its command sits in the line.
-    #[test]
-    fn test_gain_reads_each_command_of_a_line() {
-        for (cmd, disabled) in [
-            ("A=${arr[0]} RTK_DISABLED=1 git status", true),
-            ("A=1;RTK_DISABLED=1 git status", true),
-            ("echo hi && RTK_DISABLED=1 git status", true),
-            ("FOO=1 RTK_DISABLED=1", false),
-            ("RTK_DISABLED=1", false),
-            ("RTK_DISABLED=1 && git status", false),
-            ("RTK_DISABLED=1 A=${X:-$Y} git status", true),
-            ("RTK_DISABLED=1 git status", true),
-            ("RTK_DISABLED=1; git status", false),
-            ("X=1\nRTK_DISABLED=1 git status", true),
-        ] {
-            assert_eq!(cmd_has_rtk_disabled_prefix(cmd), disabled, "{cmd:?}");
-        }
-    }
-
     /// A newline ends an assignment as a blank does, so the command on the next line is the
     /// command: a line that holds a heredoc or `$((` reaches this splitter whole.
     #[test]
@@ -8504,94 +8230,6 @@ mod tests {
         assert_eq!(
             split_env_prefix("A=1 B=2\r\ngit status"),
             ("A=1 B=2\r\n", "git status")
-        );
-    }
-
-    /// `rtk discover` reads the appending spelling like the rewrite does, so a line the hook
-    /// skips is a bypass in the report and not a saving that was missed.
-    #[test]
-    fn test_analytics_reads_the_appending_rtk_disabled() {
-        for (cmd, prefix, command) in [
-            (
-                "RTK_DISABLED+=1 sudo docker ps",
-                "RTK_DISABLED+=1 sudo ",
-                "docker ps",
-            ),
-            (
-                "sudo RTK_DISABLED+=1 docker ps",
-                "sudo RTK_DISABLED+=1 ",
-                "docker ps",
-            ),
-        ] {
-            assert_eq!(
-                strip_disabled_prefix_for_analytics(cmd),
-                (prefix, command),
-                "{cmd}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_strip_disabled_prefix_for_analytics() {
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("sudo RTK_DISABLED=1 docker ps"),
-            ("sudo RTK_DISABLED=1 ", "docker ps")
-        );
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("sudo -E RTK_DISABLED=1 docker ps"),
-            ("sudo -E RTK_DISABLED=1 ", "docker ps")
-        );
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("RTK_DISABLED=1 sudo docker ps"),
-            ("RTK_DISABLED=1 sudo ", "docker ps")
-        );
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("RTK_DISABLED=1 sudo -E docker ps"),
-            ("RTK_DISABLED=1 sudo -E ", "docker ps")
-        );
-
-        // Wrapper commands: do not peel into arguments / inner Supported cmds.
-        for cmd in [
-            "RTK_DISABLED=1 ssh host docker ps",
-            "RTK_DISABLED=1 xargs -n1 git show",
-            "RTK_DISABLED=1 watch -n1 git status",
-            "sudo -E RTK_DISABLED=1 ./deploy.sh docker ps",
-        ] {
-            let (prefix, actual) = strip_disabled_prefix_for_analytics(cmd);
-            assert_eq!((prefix, actual), strip_disabled_prefix(cmd), "{cmd}");
-            assert!(
-                !actual.starts_with("docker") && !actual.starts_with("git "),
-                "must not attribute inner command for {cmd}: {actual}"
-            );
-        }
-
-        // Every wrapper class is peeled: an assignment after `sudo`, and `env`.
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("sudo FOO=1 RTK_DISABLED=1 docker ps"),
-            ("sudo FOO=1 RTK_DISABLED=1 ", "docker ps")
-        );
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("sudo env RTK_DISABLED=1 docker ps"),
-            ("sudo env RTK_DISABLED=1 ", "docker ps")
-        );
-        // An operator ends the prefix even when only wrapper words precede it.
-        assert_eq!(
-            strip_disabled_prefix_for_analytics("sudo -v && RTK_DISABLED=1 docker ps"),
-            ("", "sudo -v && RTK_DISABLED=1 docker ps")
-        );
-
-        // Buried -e / && cases fall back to the rewrite stripper (no sudo peel).
-        assert_eq!(
-            strip_disabled_prefix_for_analytics(
-                "sudo -E docker run -e RTK_DISABLED=1 myimage npm run build"
-            ),
-            strip_disabled_prefix("sudo -E docker run -e RTK_DISABLED=1 myimage npm run build")
-        );
-        assert_eq!(
-            strip_disabled_prefix_for_analytics(
-                "sudo -E ls && docker run -e RTK_DISABLED=1 img git status"
-            ),
-            strip_disabled_prefix("sudo -E ls && docker run -e RTK_DISABLED=1 img git status")
         );
     }
 
@@ -8915,14 +8553,6 @@ mod tests {
         assert_eq!(
             rewrite_command_no_prefixes("git log $(git rev-parse HEAD~1)", &[]),
             Some("rtk git log $(git rev-parse HEAD~1)".into())
-        );
-    }
-
-    #[test]
-    fn test_split_command_substitution_no_split() {
-        assert_eq!(
-            split_command_chain("git log $(git rev-parse HEAD~1)"),
-            vec!["git log $(git rev-parse HEAD~1)"]
         );
     }
 

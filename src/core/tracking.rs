@@ -37,7 +37,6 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -229,11 +228,6 @@ pub enum HookOutcome {
 }
 
 impl HookOutcome {
-    /// Whether this outcome means the command was actually routed through RTK.
-    pub fn is_covered(self) -> bool {
-        matches!(self, HookOutcome::Allow | HookOutcome::Ask)
-    }
-
     /// The `'static` string this variant serializes to in the `hook_decisions`
     /// table. Exists so `record_hook_decision` can bind it directly as a param
     /// (rusqlite accepts `&str`) instead of heap-allocating via `.to_string()` on
@@ -266,22 +260,6 @@ impl std::str::FromStr for HookOutcome {
             _ => Err(()),
         }
     }
-}
-
-/// A single PreToolUse hook decision, logged at the moment the hook actually ran.
-///
-/// Keyed by `tool_use_id` so it can be joined 1:1 against the same id Claude Code
-/// stores on the transcript's `tool_use`/`tool_result` blocks — giving `rtk discover`
-/// ground truth about historical hook coverage instead of re-deriving a guess from
-/// today's hook-install state and registry.
-///
-/// Only carries what `discover` actually consumes (the decision). The
-/// `hook_decisions` table itself also stores `timestamp`/`raw_cmd`/`rewritten_cmd`/
-/// `rtk_version` for direct inspection (`sqlite3 tracking.db`), but nothing in Rust
-/// reads those back today — add fields here if/when something does.
-#[derive(Debug, Clone, Copy)]
-pub struct HookDecisionRecord {
-    pub decision: HookOutcome,
 }
 
 /// Aggregated statistics across all recorded commands.
@@ -1195,65 +1173,6 @@ impl Tracker {
         Ok(())
     }
 
-    /// Bulk-fetch every hook decision at or after `cutoff`, keyed by `tool_use_id`.
-    ///
-    /// Meant to be called once per `rtk discover` run (mirroring the existing
-    /// single `Config::load()`/`hook_status()` snapshot pattern), so per-command
-    /// lookups during the scan loop are in-memory instead of one query each.
-    pub fn hook_decisions_since(
-        &self,
-        cutoff: DateTime<Utc>,
-    ) -> Result<HashMap<String, HookDecisionRecord>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT tool_use_id, decision
-             FROM hook_decisions
-             WHERE timestamp >= ?1",
-        )?;
-        let rows = stmt.query_map(params![cutoff.to_rfc3339()], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-
-        // Single pass: insert directly instead of collecting into an intermediate
-        // Vec first and looping over that separately — this scales with
-        // hook_decisions table size and runs once per `rtk discover` invocation.
-        let mut out = HashMap::new();
-        for row in rows {
-            let (tool_use_id, decision) = row?;
-            // Skip rows with an unrecognized decision string (e.g. written by a
-            // future rtk version with a decision this build doesn't know) rather
-            // than failing the whole query — `discover` just falls back to its
-            // estimate heuristic for that command.
-            if let Ok(decision) = decision.parse::<HookOutcome>() {
-                out.insert(tool_use_id, HookDecisionRecord { decision });
-            }
-        }
-        Ok(out)
-    }
-
-    /// Earliest timestamp among *currently-retained* hook decision rows, if any
-    /// exist. NOT the date logging first began: `hook_decisions` is pruned by the
-    /// same `tracking.history_days` window as the rest of the tracking DB (see
-    /// `cleanup_hook_decisions`), so this rolls forward over time — on a
-    /// long-running install it settles at roughly "now minus `tracking.history_days`",
-    /// not the true install date.
-    ///
-    /// Used to tell `rtk discover` where the "measured" window currently starts —
-    /// any scan range before this point falls back to the estimate-based heuristic,
-    /// permanently (not just transitionally), since retention keeps pruning the
-    /// tail as new rows come in.
-    pub fn earliest_hook_decision_timestamp(&self) -> Result<Option<DateTime<Utc>>> {
-        let ts: Option<String> =
-            self.conn
-                .query_row("SELECT MIN(timestamp) FROM hook_decisions", [], |row| {
-                    row.get(0)
-                })?;
-        Ok(ts.and_then(|t| {
-            DateTime::parse_from_rfc3339(&t)
-                .ok()
-                .map(|dt| dt.with_timezone(&Utc))
-        }))
-    }
-
     /// Get parse failure summary filtered by project path.
     ///
     /// When `project_path` is `Some`, matches the exact working directory or any
@@ -1488,28 +1407,6 @@ impl Tracker {
         Ok(result)
     }
 
-    /// Get daily statistics for all recorded days.
-    ///
-    /// Returns one [`DayStats`] per day with commands executed, tokens saved,
-    /// and execution time metrics. Results are ordered chronologically (oldest first).
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use rtk::tracking::Tracker;
-    ///
-    /// let tracker = Tracker::new()?;
-    /// let days = tracker.get_all_days()?;
-    /// for day in days.iter().take(7) {
-    ///     println!("{}: {} commands, {} tokens saved",
-    ///         day.date, day.commands, day.saved_tokens);
-    /// }
-    /// # Ok::<(), anyhow::Error>(())
-    /// ```
-    pub fn get_all_days(&self) -> Result<Vec<DayStats>> {
-        self.get_all_days_filtered(None) // delegate to filtered variant
-    }
-
     /// Get daily statistics filtered by project path. // added
     pub fn get_all_days_filtered(&self, project_path: Option<&str>) -> Result<Vec<DayStats>> {
         let (project_exact, project_glob) = project_filter_params(project_path); // added
@@ -1568,28 +1465,6 @@ impl Tracker {
         let mut result: Vec<_> = rows.collect::<Result<Vec<_>, _>>()?;
         result.reverse();
         Ok(result)
-    }
-
-    /// Get weekly statistics grouped by week.
-    ///
-    /// Returns one [`WeekStats`] per week with aggregated metrics.
-    /// Weeks run from Monday through Sunday. Results ordered chronologically.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use rtk::tracking::Tracker;
-    ///
-    /// let tracker = Tracker::new()?;
-    /// let weeks = tracker.get_by_week()?;
-    /// for week in weeks {
-    ///     println!("{} to {}: {} tokens saved",
-    ///         week.week_start, week.week_end, week.saved_tokens);
-    /// }
-    /// # Ok::<(), anyhow::Error>(())
-    /// ```
-    pub fn get_by_week(&self) -> Result<Vec<WeekStats>> {
-        self.get_by_week_filtered(None) // delegate to filtered variant
     }
 
     /// Get weekly statistics filtered by project path. // added
@@ -1652,28 +1527,6 @@ impl Tracker {
         let mut result: Vec<_> = rows.collect::<Result<Vec<_>, _>>()?;
         result.reverse();
         Ok(result)
-    }
-
-    /// Get monthly statistics grouped by month.
-    ///
-    /// Returns one [`MonthStats`] per month (YYYY-MM format) with aggregated metrics.
-    /// Results ordered chronologically.
-    ///
-    /// # Examples
-    ///
-    /// ```no_run
-    /// use rtk::tracking::Tracker;
-    ///
-    /// let tracker = Tracker::new()?;
-    /// let months = tracker.get_by_month()?;
-    /// for month in months {
-    ///     println!("{}: {} tokens saved ({:.1}%)",
-    ///         month.month, month.saved_tokens, month.savings_pct);
-    /// }
-    /// # Ok::<(), anyhow::Error>(())
-    /// ```
-    pub fn get_by_month(&self) -> Result<Vec<MonthStats>> {
-        self.get_by_month_filtered(None) // delegate to filtered variant
     }
 
     /// Get monthly statistics filtered by project path. // added
@@ -2207,6 +2060,90 @@ mod tests {
     }
 
     #[test]
+    fn test_cleanup_old_prunes_beyond_configured_history_days() {
+        let t = tracker_with_10_day_old_rows(3);
+
+        t.record("git status", "rtk git status fresh", 100, 20, 5)
+            .expect("record triggers cleanup_old");
+
+        let stale: i64 = t
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM commands WHERE rtk_cmd = 'rtk old cmd'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count commands");
+        assert_eq!(
+            stale, 0,
+            "10-day-old command should be pruned at 3-day retention"
+        );
+
+        let stale_pf: i64 = t
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM parse_failures WHERE raw_command = 'old raw'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count parse_failures");
+        assert_eq!(
+            stale_pf, 0,
+            "10-day-old parse failure should be pruned at 3-day retention"
+        );
+        assert!(
+            t.conn
+                .query_row("SELECT COUNT(*) FROM hook_decisions", [], |r| r
+                    .get::<_, i64>(0))
+                .expect("count hook decisions")
+                == 0,
+            "10-day-old hook decision should be pruned at 3-day retention"
+        );
+        assert!(
+            t.attribution("pipeline", 30)
+                .expect("query engine attribution")
+                .is_empty(),
+            "10-day-old engine attribution should be pruned at 3-day retention"
+        );
+    }
+
+    #[test]
+    fn test_cleanup_old_retains_within_configured_history_days() {
+        let t = tracker_with_10_day_old_rows(30);
+
+        t.record("git status", "rtk git status fresh", 100, 20, 5)
+            .expect("record triggers cleanup_old");
+
+        let stale: i64 = t
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM commands WHERE rtk_cmd = 'rtk old cmd'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("count commands");
+        assert_eq!(
+            stale, 1,
+            "10-day-old command should survive 30-day retention"
+        );
+        assert_eq!(
+            t.conn
+                .query_row("SELECT COUNT(*) FROM hook_decisions", [], |r| r
+                    .get::<_, i64>(0))
+                .expect("count hook decisions"),
+            1,
+            "10-day-old hook decision should survive 30-day retention"
+        );
+        assert_eq!(
+            t.attribution("pipeline", 30)
+                .expect("query engine attribution")
+                .len(),
+            1,
+            "10-day-old engine attribution should survive 30-day retention"
+        );
+    }
+
+    #[test]
     fn test_record_reflects_worsening_not_zero() {
         let tracker = Tracker::new_in_memory().expect("Failed to create tracker");
         // Emitted 150 tokens where plain git emitted 100: a real regression.
@@ -2280,7 +2217,9 @@ mod tests {
                 );
             }
 
-            let weeks = tracker.get_by_week().expect("Failed to get weeks");
+            let weeks = tracker
+                .get_by_week_filtered(None)
+                .expect("Failed to get weeks");
             assert_eq!(
                 weeks.len(),
                 1,
@@ -2310,7 +2249,9 @@ mod tests {
             insert_weekly_command(&tracker, timestamp, "", "rtk git status", input, 1, input);
         }
 
-        let weeks = tracker.get_by_week().expect("Failed to get weeks");
+        let weeks = tracker
+            .get_by_week_filtered(None)
+            .expect("Failed to get weeks");
         let actual: Vec<_> = weeks
             .iter()
             .map(|week| {
@@ -2344,7 +2285,9 @@ mod tests {
             insert_weekly_command(&tracker, timestamp, "", command, input, output, time);
         }
 
-        let weeks = tracker.get_by_week().expect("Failed to get weeks");
+        let weeks = tracker
+            .get_by_week_filtered(None)
+            .expect("Failed to get weeks");
         assert_eq!(weeks.len(), 1);
         let week = &weeks[0];
         assert_eq!(week.commands, 3);
@@ -2365,7 +2308,9 @@ mod tests {
             insert_weekly_command(&tracker, timestamp, "", "rtk proxy true", 0, 0, time);
         }
 
-        let weeks = tracker.get_by_week().expect("Failed to get weeks");
+        let weeks = tracker
+            .get_by_week_filtered(None)
+            .expect("Failed to get weeks");
         assert_eq!(weeks.len(), 1);
         let week = &weeks[0];
         assert_eq!(week.commands, 2);
@@ -2417,7 +2362,10 @@ mod tests {
         assert_eq!(week.total_time_ms, 30);
         assert_eq!(week.avg_time_ms, 15);
         assert_eq!(
-            tracker.get_by_week().expect("Failed to get all weeks")[0].commands,
+            tracker
+                .get_by_week_filtered(None)
+                .expect("Failed to get all weeks")[0]
+                .commands,
             4
         );
         assert!(
@@ -2449,7 +2397,7 @@ mod tests {
             0,
             20,
         );
-        let weeks = tracker.get_by_week().unwrap();
+        let weeks = tracker.get_by_week_filtered(None).unwrap();
         assert_eq!(weeks.len(), 1);
         assert_eq!(weeks[0].week_start, "2026-09-28");
         assert_eq!(weeks[0].week_end, "2026-10-04");
@@ -2464,7 +2412,7 @@ mod tests {
         let tracker = Tracker::new_in_memory().expect("Failed to create tracker");
         assert!(
             tracker
-                .get_by_week()
+                .get_by_week_filtered(None)
                 .expect("Failed to get weeks")
                 .is_empty()
         );
@@ -3617,107 +3565,6 @@ mod tests {
         }
     }
 
-    // Regression: cleanup_old hardcoded DEFAULT_HISTORY_DAYS, so tracking.history_days
-    // was declared, defaulted, written into config.toml, documented — and never read.
-    // Both directions are asserted deliberately: a hardcoded 90 still passes the
-    // "retained" half, so only the "pruned" half catches the regression, and only the
-    // pair proves the field is what drives the cutoff.
-    #[test]
-    fn test_cleanup_old_prunes_beyond_configured_history_days() {
-        let t = tracker_with_10_day_old_rows(3);
-
-        t.record("git status", "rtk git status fresh", 100, 20, 5)
-            .expect("record triggers cleanup_old");
-
-        let stale: i64 = t
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM commands WHERE rtk_cmd = 'rtk old cmd'",
-                [],
-                |r| r.get(0),
-            )
-            .expect("count commands");
-        assert_eq!(
-            stale, 0,
-            "10-day-old command should be pruned at 3-day retention"
-        );
-
-        let stale_pf: i64 = t
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM parse_failures WHERE raw_command = 'old raw'",
-                [],
-                |r| r.get(0),
-            )
-            .expect("count parse_failures");
-        assert_eq!(
-            stale_pf, 0,
-            "10-day-old parse failure should be pruned at 3-day retention"
-        );
-        assert!(
-            t.hook_decisions_since(DateTime::<Utc>::MIN_UTC)
-                .expect("query hook decisions")
-                .is_empty(),
-            "10-day-old hook decision should be pruned at 3-day retention"
-        );
-        assert!(
-            t.attribution("pipeline", 30)
-                .expect("query engine attribution")
-                .is_empty(),
-            "10-day-old engine attribution should be pruned at 3-day retention"
-        );
-    }
-
-    #[test]
-    fn test_cleanup_old_retains_within_configured_history_days() {
-        let t = tracker_with_10_day_old_rows(30);
-
-        t.record("git status", "rtk git status fresh", 100, 20, 5)
-            .expect("record triggers cleanup_old");
-
-        let stale: i64 = t
-            .conn
-            .query_row(
-                "SELECT COUNT(*) FROM commands WHERE rtk_cmd = 'rtk old cmd'",
-                [],
-                |r| r.get(0),
-            )
-            .expect("count commands");
-        assert_eq!(
-            stale, 1,
-            "10-day-old command should survive 30-day retention"
-        );
-        assert_eq!(
-            t.hook_decisions_since(DateTime::<Utc>::MIN_UTC)
-                .expect("query hook decisions")
-                .len(),
-            1,
-            "10-day-old hook decision should survive 30-day retention"
-        );
-        assert_eq!(
-            t.attribution("pipeline", 30)
-                .expect("query engine attribution")
-                .len(),
-            1,
-            "10-day-old engine attribution should survive 30-day retention"
-        );
-    }
-
-    #[test]
-    fn test_cleanup_hook_decisions_uses_configured_history_days() {
-        for (history_days, expected) in [(3, 0), (30, 1)] {
-            let t = tracker_with_10_day_old_rows(history_days);
-            t.cleanup_hook_decisions().expect("cleanup hook decisions");
-            assert_eq!(
-                t.hook_decisions_since(DateTime::<Utc>::MIN_UTC)
-                    .expect("query hook decisions")
-                    .len(),
-                expected,
-                "10-day-old hook decision at {history_days}-day retention"
-            );
-        }
-    }
-
     // The rows are older than DEFAULT_HISTORY_DAYS, so falling back to the default
     // window would prune them: an unrepresentable cutoff keeps everything.
     #[test]
@@ -3739,22 +3586,6 @@ mod tests {
                     .expect("count retained rows");
                 assert_eq!(count, expected, "{table} at {history_days}-day retention");
             }
-        }
-    }
-
-    #[test]
-    fn test_cleanup_hook_decisions_retains_with_unrepresentable_cutoff() {
-        for history_days in [99_999_999, i64::from(u32::MAX)] {
-            let t = tracker_with_rows_aged(history_days, 400);
-            t.cleanup_hook_decisions()
-                .expect("hook cleanup with an unrepresentable cutoff");
-            assert_eq!(
-                t.hook_decisions_since(DateTime::<Utc>::MIN_UTC)
-                    .expect("query hook decisions")
-                    .len(),
-                1,
-                "400-day-old hook decision at {history_days}-day retention"
-            );
         }
     }
 
@@ -4036,133 +3867,6 @@ mod tests {
         );
     }
 
-    // rtk-ai/rtk#3148: ground-truth hook-decision logging, so `discover` can join
-    // real hook outcomes back to transcript entries by `tool_use_id` instead of
-    // re-deriving a guess from today's hook/config state.
-    #[test]
-    fn test_record_and_lookup_hook_decision_by_tool_use_id() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create in-memory tracker");
-
-        tracker
-            .record_hook_decision(
-                "session-1",
-                "toolu_abc123",
-                "/home/user/project",
-                "git status",
-                HookOutcome::Allow,
-                Some("rtk git status"),
-                "0.42.4",
-            )
-            .expect("Failed to record hook decision");
-
-        let cutoff = Utc::now() - chrono::Duration::days(1);
-        let log = tracker
-            .hook_decisions_since(cutoff)
-            .expect("Failed to query hook decisions");
-
-        let record = log
-            .get("toolu_abc123")
-            .expect("record not found by tool_use_id");
-        assert_eq!(record.decision, HookOutcome::Allow);
-
-        // The other columns aren't exposed on HookDecisionRecord (nothing in Rust
-        // reads them back yet), but they must still be persisted correctly for
-        // direct DB inspection.
-        let (raw_cmd, rewritten_cmd, rtk_version): (String, Option<String>, String) = tracker
-            .conn
-            .query_row(
-                "SELECT raw_cmd, rewritten_cmd, rtk_version FROM hook_decisions WHERE tool_use_id = ?1",
-                params!["toolu_abc123"],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .expect("row not found");
-        assert_eq!(raw_cmd, "git status");
-        assert_eq!(rewritten_cmd.as_deref(), Some("rtk git status"));
-        assert_eq!(rtk_version, "0.42.4");
-    }
-
-    #[test]
-    fn test_hook_decisions_since_excludes_older_rows() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create in-memory tracker");
-
-        tracker
-            .record_hook_decision(
-                "session-1",
-                "toolu_old",
-                "",
-                "git status",
-                HookOutcome::Deny,
-                None,
-                "0.42.4",
-            )
-            .expect("Failed to record hook decision");
-
-        // Cutoff in the future — the row above should not appear.
-        let cutoff = Utc::now() + chrono::Duration::days(1);
-        let log = tracker
-            .hook_decisions_since(cutoff)
-            .expect("Failed to query hook decisions");
-
-        assert!(!log.contains_key("toolu_old"));
-    }
-
-    #[test]
-    fn test_earliest_hook_decision_timestamp() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create in-memory tracker");
-
-        assert!(
-            tracker
-                .earliest_hook_decision_timestamp()
-                .expect("query failed")
-                .is_none()
-        );
-
-        tracker
-            .record_hook_decision(
-                "s",
-                "toolu_1",
-                "",
-                "ls",
-                HookOutcome::Allow,
-                Some("rtk ls"),
-                "0.42.4",
-            )
-            .expect("Failed to record hook decision");
-
-        assert!(
-            tracker
-                .earliest_hook_decision_timestamp()
-                .expect("query failed")
-                .is_some()
-        );
-    }
-
-    #[test]
-    fn test_reset_all_clears_hook_decisions() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create in-memory tracker");
-
-        tracker
-            .record_hook_decision(
-                "s",
-                "toolu_1",
-                "",
-                "ls",
-                HookOutcome::Allow,
-                Some("rtk ls"),
-                "0.42.4",
-            )
-            .expect("Failed to record hook decision");
-
-        tracker.reset_all().expect("Failed to reset");
-
-        assert!(
-            tracker
-                .earliest_hook_decision_timestamp()
-                .expect("query failed")
-                .is_none()
-        );
-    }
-
     // rtk-ai/rtk#3206 review: hook_decisions grows unbounded for a user whose
     // commands are mostly Deny/Defer'd, since record_hook_decision deliberately
     // skips the full cleanup_old() sweep and those decisions rarely trigger
@@ -4185,55 +3889,6 @@ mod tests {
         let a = should_sample_cleanup("toolu_stable", 500);
         let b = should_sample_cleanup("toolu_stable", 500);
         assert_eq!(a, b);
-    }
-
-    #[test]
-    fn test_cleanup_hook_decisions_deletes_only_stale_rows() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create in-memory tracker");
-
-        // Recent row, via the real API.
-        tracker
-            .record_hook_decision(
-                "s",
-                "toolu_recent",
-                "",
-                "ls",
-                HookOutcome::Allow,
-                Some("rtk ls"),
-                "0.42.4",
-            )
-            .expect("Failed to record hook decision");
-
-        // Stale row, inserted directly: record_hook_decision always stamps
-        // Utc::now(), so there's no other way to get an old row into the table.
-        let stale_ts = (Utc::now() - chrono::Duration::days(DEFAULT_HISTORY_DAYS + 1)).to_rfc3339();
-        tracker
-            .conn
-            .execute(
-                "INSERT INTO hook_decisions (timestamp, session_id, tool_use_id, project_path, raw_cmd, decision, rewritten_cmd, rtk_version)
-                 VALUES (?1, 's', 'toolu_stale', '', 'ls', 'allow', 'rtk ls', '0.42.4')",
-                params![stale_ts],
-            )
-            .expect("Failed to insert stale row");
-
-        // Call the sweep directly, bypassing maybe_cleanup_hook_decisions' sampling
-        // gate — this test isn't exercising the sampling decision, just the DELETE.
-        tracker
-            .cleanup_hook_decisions()
-            .expect("cleanup should succeed");
-
-        let far_past = DateTime::<Utc>::MIN_UTC;
-        let all = tracker
-            .hook_decisions_since(far_past)
-            .expect("query failed");
-        assert!(
-            all.contains_key("toolu_recent"),
-            "recent row should survive cleanup"
-        );
-        assert!(
-            !all.contains_key("toolu_stale"),
-            "stale row should be deleted by cleanup"
-        );
     }
 
     // 14. get_by_command uses weighted savings rate, not unweighted average
@@ -4418,9 +4073,9 @@ mod tests {
     fn test_period_exec_time_excludes_unfiltered_lifetimes() {
         let tracker = tracker_with_interactive_session();
 
-        let days = tracker.get_all_days().expect("get_all_days");
-        let weeks = tracker.get_by_week().expect("get_by_week");
-        let months = tracker.get_by_month().expect("get_by_month");
+        let days = tracker.get_all_days_filtered(None).expect("get_all_days");
+        let weeks = tracker.get_by_week_filtered(None).expect("get_by_week");
+        let months = tracker.get_by_month_filtered(None).expect("get_by_month");
         assert_eq!((days.len(), weeks.len(), months.len()), (1, 1, 1));
 
         for (period, commands, total_time_ms, avg_time_ms) in [
@@ -4498,9 +4153,9 @@ mod tests {
             assert_eq!(row.4, 0, "{label} must remain explicitly untimed");
         }
 
-        let days = tracker.get_all_days().expect("get_all_days");
-        let weeks = tracker.get_by_week().expect("get_by_week");
-        let months = tracker.get_by_month().expect("get_by_month");
+        let days = tracker.get_all_days_filtered(None).expect("get_all_days");
+        let weeks = tracker.get_by_week_filtered(None).expect("get_by_week");
+        let months = tracker.get_by_month_filtered(None).expect("get_by_month");
         for (period, commands, total_time_ms, avg_time_ms) in [
             (
                 "day",
@@ -4556,9 +4211,9 @@ mod tests {
             assert_eq!(row.4, expected, "{label}: By Command timing");
         }
 
-        let days = tracker.get_all_days().expect("get_all_days");
-        let weeks = tracker.get_by_week().expect("get_by_week");
-        let months = tracker.get_by_month().expect("get_by_month");
+        let days = tracker.get_all_days_filtered(None).expect("get_all_days");
+        let weeks = tracker.get_by_week_filtered(None).expect("get_by_week");
+        let months = tracker.get_by_month_filtered(None).expect("get_by_month");
         for (period, total_time_ms, avg_time_ms) in [
             ("day", days[0].total_time_ms, days[0].avg_time_ms),
             ("week", weeks[0].total_time_ms, weeks[0].avg_time_ms),
@@ -4626,9 +4281,9 @@ mod tests {
             assert_eq!(row.4, 0, "{label}: By Command timing");
         }
 
-        let day = tracker.get_all_days().unwrap();
-        let week = tracker.get_by_week().unwrap();
-        let month = tracker.get_by_month().unwrap();
+        let day = tracker.get_all_days_filtered(None).unwrap();
+        let week = tracker.get_by_week_filtered(None).unwrap();
+        let month = tracker.get_by_month_filtered(None).unwrap();
         for (period, total_time_ms, avg_time_ms) in [
             ("day", day[0].total_time_ms, day[0].avg_time_ms),
             ("week", week[0].total_time_ms, week[0].avg_time_ms),
@@ -4668,9 +4323,9 @@ mod tests {
             assert_eq!(row.4, 0, "{label}: By Command timing");
         }
 
-        let day = tracker.get_all_days().unwrap();
-        let week = tracker.get_by_week().unwrap();
-        let month = tracker.get_by_month().unwrap();
+        let day = tracker.get_all_days_filtered(None).unwrap();
+        let week = tracker.get_by_week_filtered(None).unwrap();
+        let month = tracker.get_by_month_filtered(None).unwrap();
         for (period, total_time_ms, avg_time_ms) in [
             ("day", day[0].total_time_ms, day[0].avg_time_ms),
             ("week", week[0].total_time_ms, week[0].avg_time_ms),

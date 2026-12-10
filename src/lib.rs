@@ -3,7 +3,6 @@ mod cmds;
 mod core;
 mod discover;
 mod hooks;
-mod learn;
 mod llm_proxy;
 mod parser;
 
@@ -548,25 +547,6 @@ enum Commands {
     /// Show token savings summary and history
     Gain(Box<GainArgs>),
 
-    /// Claude Code economics: spending (ccusage) vs savings (rtk) analysis
-    CcEconomics {
-        /// Show detailed daily breakdown
-        #[arg(short, long)]
-        daily: bool,
-        /// Show weekly breakdown
-        #[arg(short, long)]
-        weekly: bool,
-        /// Show monthly breakdown
-        #[arg(short, long)]
-        monthly: bool,
-        /// Show all time breakdowns (daily + weekly + monthly)
-        #[arg(short, long)]
-        all: bool,
-        /// Output format: text, json, csv
-        #[arg(short, long, default_value = "text")]
-        format: String,
-    },
-
     /// Show or modify configuration
     Config {
         /// Create default config file
@@ -700,57 +680,10 @@ enum Commands {
         args: Vec<String>,
     },
 
-    /// Discover missed RTK savings from Claude Code history
-    Discover {
-        /// Filter by project path (substring match; case-insensitive on Windows)
-        #[arg(short, long)]
-        project: Option<String>,
-        /// Max commands per section
-        #[arg(short, long, default_value = "15")]
-        limit: usize,
-        /// Scan all projects (default: current project only)
-        #[arg(short, long)]
-        all: bool,
-        /// Limit to sessions from last N days
-        #[arg(short, long, default_value = "30")]
-        since: u64,
-        /// Output format: text, json
-        #[arg(short, long, default_value = "text")]
-        format: String,
-    },
-
-    /// Show RTK adoption across Claude Code sessions
-    Session {},
-
     /// Transparent LLM proxy: run rtk-proxy and point AI agents at it
     LlmProxy {
         #[command(subcommand)]
         command: Box<llm_proxy::LlmProxySubcommand>,
-    },
-
-    /// Learn CLI corrections from Claude Code error history
-    Learn {
-        /// Filter by project path (substring match; case-insensitive on Windows)
-        #[arg(short, long)]
-        project: Option<String>,
-        /// Scan all projects (default: current project only)
-        #[arg(short, long)]
-        all: bool,
-        /// Limit to sessions from last N days
-        #[arg(short, long, default_value = "30")]
-        since: u64,
-        /// Output format: text, json
-        #[arg(short, long, default_value = "text")]
-        format: String,
-        /// Generate .claude/rules/cli-corrections.md file
-        #[arg(short, long)]
-        write_rules: bool,
-        /// Minimum confidence threshold (0.0-1.0)
-        #[arg(long, default_value = "0.6")]
-        min_confidence: f64,
-        /// Minimum occurrences to include in report
-        #[arg(long, default_value = "1")]
-        min_occurrences: usize,
     },
 
     /// Execute argv directly, or a command string through an explicit shell
@@ -3118,17 +3051,6 @@ fn run_cli() -> Result<i32> {
             0
         }
 
-        Commands::CcEconomics {
-            daily,
-            weekly,
-            monthly,
-            all,
-            format,
-        } => {
-            analytics::cc_economics::run(daily, weekly, monthly, all, &format, cli.verbose)?;
-            0
-        }
-
         Commands::Config { create, action } => {
             match action {
                 Some(ConfigAction::Recall { mode: None }) => {
@@ -3268,45 +3190,8 @@ fn run_cli() -> Result<i32> {
 
         Commands::Curl { args } => curl_cmd::run(&args, cli.verbose)?,
 
-        Commands::Discover {
-            project,
-            limit,
-            all,
-            since,
-            format,
-        } => {
-            discover::run(project.as_deref(), all, since, limit, &format, cli.verbose)?;
-            0
-        }
-
-        Commands::Session {} => {
-            analytics::session_cmd::run(cli.verbose)?;
-            0
-        }
-
         Commands::LlmProxy { command } => {
             llm_proxy::run(&command)?;
-            0
-        }
-
-        Commands::Learn {
-            project,
-            all,
-            since,
-            format,
-            write_rules,
-            min_confidence,
-            min_occurrences,
-        } => {
-            learn::run(
-                project,
-                all,
-                since,
-                format,
-                write_rules,
-                min_confidence,
-                min_occurrences,
-            )?;
             0
         }
 
@@ -5157,14 +5042,11 @@ mod tests {
         // Verify all meta-commands are in the guard list by checking they parse with valid syntax
         let meta_cmds_that_parse = [
             vec!["rtk", "gain"],
-            vec!["rtk", "discover"],
-            vec!["rtk", "learn"],
             vec!["rtk", "init"],
             vec!["rtk", "config"],
             vec!["rtk", "bypass", "echo", "hi"],
             vec!["rtk", "run", "-c", "echo hi"],
             vec!["rtk", "hook-audit"],
-            vec!["rtk", "cc-economics"],
         ];
         for args in &meta_cmds_that_parse {
             let result = try_parse_cli_from(args.iter());

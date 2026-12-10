@@ -1,6 +1,6 @@
 //! Formats token counts and savings tables for terminal display.
 //!
-//! Eliminates duplication in gain.rs and cc_economics.rs by providing
+//! Eliminates duplication in gain.rs by providing
 //! a unified trait-based system for displaying daily/weekly/monthly data.
 
 use crate::core::tracking::{DayStats, MonthStats, WeekStats, average_time_ms};

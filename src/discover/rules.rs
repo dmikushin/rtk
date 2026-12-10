@@ -1,4 +1,11 @@
-use super::report::RtkStatus;
+/// RTK support status for a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RtkStatus {
+    /// Dedicated handler with filtering (e.g., git status → git_cmd.rs:run_status())
+    Existing,
+    /// Works via external_subcommand passthrough, no filtering (e.g., cargo fmt → Other)
+    Passthrough,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PipelineSafety {

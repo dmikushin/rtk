@@ -10,8 +10,6 @@ pub const DEFAULT_HISTORY_DAYS: i64 = 90;
 /// When adding a new RTK-only subcommand to `Commands`, add its clap name here.
 pub const RTK_META_COMMANDS: &[&str] = &[
     "gain",
-    "discover",
-    "learn",
     "init",
     "config",
     "bypass",
@@ -21,11 +19,9 @@ pub const RTK_META_COMMANDS: &[&str] = &[
     "hook",
     "hook-audit",
     "pipe",
-    "cc-economics",
     "verify",
     "trust",
     "untrust",
-    "session",
     "rewrite",
     "smart",
     "deps",

@@ -249,36 +249,6 @@ fn a_reset_the_replay_cannot_help_says_why() {
     );
 }
 
-/// `rtk init` would fail the same step, so `rtk discover` does not suggest it.
-#[test]
-fn discover_does_not_suggest_rtk_init_for_a_failed_step() {
-    let dir = common::tempdir();
-    let tracking = stuck_database(dir.path(), "DROP TABLE hook_decisions;");
-    let discover = |args: &[&str]| {
-        common::rtk_command()
-            .args(args)
-            .arg("discover")
-            .current_dir(dir.path())
-            .env("RTK_DB_PATH", &tracking)
-            .env("RTK_RECALL_DB", tracking.with_file_name("recall.db"))
-            .output()
-            .expect("spawn rtk")
-    };
-
-    let output = discover(&[]);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
-    assert!(!stderr.contains("hook_decisions"), "{stderr}");
-
-    let output = discover(&["-v"]);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("tracking database was not upgraded"),
-        "{stderr}"
-    );
-    assert!(!stderr.contains("Run `rtk init`"), "{stderr}");
-}
-
 /// With nothing in the way of the step, the reset has nothing to report.
 #[test]
 fn a_reset_on_a_database_that_upgrades_reports_nothing() {
