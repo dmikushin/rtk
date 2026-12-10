@@ -443,7 +443,7 @@ fn call_text<'a>(code: &'a str, head: regex::Match<'_>) -> (&'a str, &'a str) {
 
 /// The environment reads that stay direct, as written, each with its reason.
 /// Each covers one read: a second identical call in the same file is refused.
-const DIRECT_READS: [(&str, &str); 4] = [
+const DIRECT_READS: [(&str, &str); 3] = [
     // Builds the `PATH` a Windows test hands a child, extending the one it runs
     // under so the child still finds its tools.
     ("src/core/utils.rs", r#"var_os("PATH")"#),
@@ -452,8 +452,6 @@ const DIRECT_READS: [(&str, &str); 4] = [
     // Reads the developer's values of the variables a child keeps, and finds
     // the `GIT_` ones a git child would inherit, to clear them.
     ("src/core/test_isolation/scratch.rs", "vars_os()"),
-    // The base-URL variable of the agent the llm-proxy points at.
-    ("src/llm_proxy.rs", "var(agent.base_url_var)"),
 ];
 
 /// The environment variable an accessor call names: a literal names itself.

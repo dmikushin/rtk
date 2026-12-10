@@ -1,17 +1,3 @@
-# `proxy/` is DELIBERATELY NOT a member, but note what that does and does
-# not buy: cargo scans every manifest in the repository regardless of
-# membership, so a bare `cargo install --git <url>` still aborts with
-# "multiple packages with binaries found" as long as proxy/ declares a
-# [[bin]]. Non-membership only keeps tokio/axum out of the CLI's dependency
-# graph and lockfile. The documented install command therefore names the
-# package (`cargo install --git <url> rtk`), and the daemon is built
-# explicitly from its own directory:
-#   cargo build --release --manifest-path proxy/Cargo.toml
-#
-# The cost of the split is that `libsqlite3-sys` (which declares
-# `links = "sqlite3"`) is pinned by hand in both lockfiles: rusqlite 0.34 here
-# and in proxy/Cargo.toml, matching what icm-store links. Do not bump one
-# alone. CI lints and tests the daemon in its own job.
 [workspace]
 members = [".", "text"]
 
@@ -49,15 +35,11 @@ encoding_rs = "0.8"
 codepage = "0.1"
 oem_cp = "2"
 ignore = "0.4"
-walkdir = "2"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 colored = "3"
 dirs = "7"
-# Pinned to what the proxy crate's icm-store links: libsqlite3-sys declares
-# `links = "sqlite3"`, and two versions of it cannot coexist in one workspace
-# resolve. See proxy/Cargo.toml.
 rusqlite = { version = "0.43", features = ["bundled"] }
 toml = "1.2"
 toml_edit = "0.25"
@@ -65,13 +47,12 @@ chrono = "0.4"
 tempfile = "3"
 sha2 = "0.11"
 base16ct = "1"
-ureq = { version = "3", features = ["json"] }
 getrandom = "0.4"
 flate2 = "1.0"
 quick-xml = "0.42"
 which = "8"
-# `rtk gain --watch`: a live full-screen dashboard over the same two SQLite
-# sources the static view reads (core::tracking + the llm-proxy's own DB).
+# `rtk gain --watch`: a live full-screen dashboard over the same SQLite
+# source the static view reads (core::tracking).
 # Opt-in, not on the hot startup path -- doesn't affect the <10ms budget.
 ratatui = "0.30"
 crossterm = "0.29"

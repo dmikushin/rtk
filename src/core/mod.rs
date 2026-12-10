@@ -8,7 +8,6 @@ pub mod db;
 pub mod display_helpers;
 pub mod filter;
 pub mod guard;
-pub mod http;
 pub mod invocation;
 pub mod retriever;
 pub mod runner;

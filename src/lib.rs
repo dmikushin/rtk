@@ -3,7 +3,6 @@ mod cmds;
 mod core;
 mod discover;
 mod hooks;
-mod llm_proxy;
 mod parser;
 
 // Re-export command modules for routing
@@ -101,32 +100,9 @@ struct GainArgs {
     /// Skip confirmation prompt when resetting
     #[arg(long, requires = "reset")]
     yes: bool,
-    /// Live full-screen dashboard (command-filtering + LLM-proxy savings)
-    #[arg(long, conflicts_with = "text")]
+    /// Live full-screen dashboard
+    #[arg(long)]
     watch: bool,
-    /// Force the static text view even if `rtk llm-proxy` is running
-    /// (which otherwise auto-launches --watch on a bare `rtk gain`)
-    #[arg(long, conflicts_with = "watch")]
-    text: bool,
-    /// Per-method savings attribution (hook + proxy sites)
-    #[arg(long)]
-    by_method: bool,
-    /// Per-rule savings attribution (which pipeline rule fired)
-    #[arg(long)]
-    by_rule: bool,
-    /// Savings aggregated by token layer (read, tool_result, history, ...)
-    #[arg(long)]
-    by_layer: bool,
-    /// Per-pipeline savings attribution (hook + proxy sites)
-    #[arg(long)]
-    by_pipeline: bool,
-    /// One pipeline's savings, sliced by where they land (which tool
-    /// outputs the hooks trimmed; which methods compressed billed input)
-    #[arg(long, value_name = "NAME")]
-    pipeline: Option<String>,
-    /// What shadow rules would have saved (recorded, never emitted)
-    #[arg(long)]
-    shadow: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -585,12 +561,6 @@ enum Commands {
         /// Curl arguments (URL + options)
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
-    },
-
-    /// Transparent LLM proxy: run rtk-proxy and point AI agents at it
-    LlmProxy {
-        #[command(subcommand)]
-        command: Box<llm_proxy::LlmProxySubcommand>,
     },
 
     /// Execute argv directly, or a command string through an explicit shell
@@ -1440,17 +1410,6 @@ fn run_fallback(parse_error: clap::Error) -> Result<i32> {
     // e.g. `rtk gain --badtypo` should show Clap's error, not try to run `gain` from $PATH.
     if core::constants::RTK_META_COMMANDS.contains(&args[0].as_str()) {
         parse_error.exit();
-    }
-
-    // Dynamic task subcommands: `rtk bulk-read ...` resolves from
-    // the active pipeline before anything falls back to raw execution.
-
-    // `rtk <agent>`: launch a coding agent through the LLM proxy. Only agents
-    // whose redirection is verified are in the table, so an agent that is not
-    // there falls through to plain passthrough rather than launching
-    // unproxied while looking routed.
-    if let Some(agent) = llm_proxy::resolve_agent(&args[0]) {
-        return llm_proxy::run_agent(agent, &args[1..]);
     }
 
     let raw_command = args.join(" ");
@@ -2474,37 +2433,7 @@ fn run_cli() -> Result<i32> {
                 reset,
                 yes,
                 watch,
-                text,
-                by_method,
-                by_rule,
-                by_layer,
-                by_pipeline,
-                pipeline,
-                shadow,
             } = *gain_args;
-            // The attribution arms must not drop flags the user passed:
-            // `--reset --yes --by-method` must reset, and `--format json`
-            // must print JSON, not styled text.
-            if reset
-                && (pipeline.is_some() || by_method || by_rule || by_layer || by_pipeline || shadow)
-            {
-                analytics::gain::run_reset(yes)?;
-            }
-            if let Some(name) = pipeline {
-                analytics::gain::run_pipeline_detail(&name)?;
-                return Ok(0);
-            }
-            if by_method || by_rule || by_layer || by_pipeline || shadow {
-                analytics::gain::run_attribution(
-                    by_method,
-                    by_rule,
-                    by_layer,
-                    by_pipeline,
-                    shadow,
-                    &format,
-                )?;
-                return Ok(0);
-            }
             analytics::gain::run(
                 project, // added: pass project flag
                 graph,
@@ -2521,7 +2450,6 @@ fn run_cli() -> Result<i32> {
                 reset,
                 yes,
                 watch,
-                text,
                 cli.verbose,
             )?;
             0
@@ -2665,11 +2593,6 @@ fn run_cli() -> Result<i32> {
         Commands::Npm { args } => npm_cmd::run(&args, cli.verbose, cli.skip_env)?,
 
         Commands::Curl { args } => curl_cmd::run(&args, cli.verbose)?,
-
-        Commands::LlmProxy { command } => {
-            llm_proxy::run(&command)?;
-            0
-        }
 
         Commands::Npx { args } => {
             if args.is_empty() {

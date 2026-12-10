@@ -9,28 +9,13 @@ pub const DEFAULT_HISTORY_DAYS: i64 = 90;
 /// RTK-only subcommands that should never fall back to raw execution.
 /// When adding a new RTK-only subcommand to `Commands`, add its clap name here.
 pub const RTK_META_COMMANDS: &[&str] = &[
-    "gain",
-    "config",
-    "bypass",
-    "proxy",
-    "recall",
-    "run",
-    "pipe",
-    "verify",
-    "trust",
-    "untrust",
-    "rewrite",
-    "smart",
-    "deps",
-    "json",
-    "llm-proxy",
+    "gain", "config", "bypass", "proxy", "recall", "run", "pipe", "verify", "trust", "untrust",
+    "rewrite", "smart", "deps", "json",
     // `test` also passes through to the POSIX binary, but a flag clap rejects on
     // it is RTK's own: `rtk test --shell` reports the error instead of running `test`.
-    "test",
-    "format",
+    "test", "format",
     // `err` and `summary` name no real binary, and since they grew `--shell`
     // they have a flag to get wrong. Falling through would try to exec a
     // program called `err` instead of reporting the flag error (#4125 review).
-    "err",
-    "summary",
+    "err", "summary",
 ];

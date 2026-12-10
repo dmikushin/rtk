@@ -209,32 +209,6 @@ pub struct OutputAccounting {
     pub commands_without_invocation_id: i64,
 }
 
-/// Aggregated statistics across all recorded commands.
-#[derive(Debug)]
-pub struct AttributionRow {
-    pub name: String,
-    pub calls: i64,
-    pub tokens_in: i64,
-    pub tokens_out: i64,
-}
-
-impl AttributionRow {
-    pub fn saved(&self) -> i64 {
-        self.tokens_in - self.tokens_out
-    }
-}
-
-/// Separator for the composite `kind = "pipeline-slice"` attribution name:
-/// U+001F cannot appear in a pipeline name typed in a TOML file, so joining
-/// pipeline and subject with it stays unambiguous.
-pub const PIPELINE_SLICE_SEP: char = '\u{1f}';
-
-/// Split a `pipeline-slice` row name back into (pipeline, subject); `None`
-/// for a name that never came from [`pipeline_slice_key`].
-pub fn split_pipeline_slice(name: &str) -> Option<(&str, &str)> {
-    name.split_once(PIPELINE_SLICE_SEP)
-}
-
 ///
 /// Provides overall metrics and breakdowns by command and by day.
 /// Returned by [`Tracker::get_summary`].
@@ -764,48 +738,6 @@ impl Tracker {
 
         self.cleanup_old()?;
         Ok(())
-    }
-
-    pub fn attribution(&self, kind: &str, days: u32) -> Result<Vec<AttributionRow>> {
-        self.attribution_query(None, kind, days)
-    }
-
-    pub fn attribution_site(
-        &self,
-        site: &str,
-        kind: &str,
-        days: u32,
-    ) -> Result<Vec<AttributionRow>> {
-        self.attribution_query(Some(site), kind, days)
-    }
-
-    fn attribution_query(
-        &self,
-        site: Option<&str>,
-        kind: &str,
-        days: u32,
-    ) -> Result<Vec<AttributionRow>> {
-        let cutoff = (Utc::now() - chrono::Duration::days(days as i64))
-            .format("%Y-%m-%d")
-            .to_string();
-        let mut stmt = self.conn.prepare(
-            "SELECT name, SUM(calls), SUM(tokens_in), SUM(tokens_out)
-             FROM engine_attribution
-             WHERE kind = ?1 AND day >= ?2 AND (?3 IS NULL OR site = ?3)
-             GROUP BY site, name
-             ORDER BY SUM(tokens_in) - SUM(tokens_out) DESC",
-        )?;
-        let rows = stmt
-            .query_map(params![kind, cutoff, site], |row| {
-                Ok(AttributionRow {
-                    name: row.get(0)?,
-                    calls: row.get(1)?,
-                    tokens_in: row.get(2)?,
-                    tokens_out: row.get(3)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(rows)
     }
 
     fn cleanup_old(&self) -> Result<()> {
@@ -1493,22 +1425,6 @@ impl Tracker {
 
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
-
-    /// Days since first recorded command (installation age).
-    pub fn first_seen_days(&self) -> Result<i64> {
-        let oldest: Option<String> = self
-            .conn
-            .query_row("SELECT MIN(timestamp) FROM commands", [], |row| row.get(0))
-            .map_err(|e| anyhow::anyhow!("Failed to query first seen timestamp: {e}"))?;
-        match oldest {
-            Some(ts) => {
-                let now = Utc::now();
-                let first = parse_stored_timestamp(&ts).unwrap_or(now);
-                Ok((now - first).num_days().max(0))
-            }
-            None => Ok(0),
-        }
-    }
 }
 
 /// Retention window for `cleanup_old`, from `tracking.history_days`.
@@ -1785,18 +1701,6 @@ pub fn args_display(args: &[OsString]) -> String {
     crate::core::shell::display_args(&words)
 }
 
-fn parse_stored_timestamp(ts: &str) -> Option<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(ts)
-        .map(|dt| dt.with_timezone(&Utc))
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%dT%H:%M:%S").map(|dt| dt.and_utc())
-        })
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S").map(|dt| dt.and_utc())
-        })
-        .ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1844,56 +1748,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_stored_timestamp_reads_what_record_writes() {
-        let written = Utc::now().to_rfc3339();
-        let parsed = parse_stored_timestamp(&written).expect("rfc3339 timestamp");
-        assert_eq!(parsed.to_rfc3339(), written);
-        assert_eq!(
-            parse_stored_timestamp("2026-11-01T20:13:04.981917+00:00")
-                .expect("fractional seconds and offset")
-                .to_rfc3339(),
-            "2026-11-01T20:13:04.981917+00:00"
-        );
-        assert_eq!(
-            parse_stored_timestamp("2026-11-01T22:13:04+02:00")
-                .expect("non-utc offset")
-                .to_rfc3339(),
-            "2026-11-01T20:13:04+00:00"
-        );
-    }
-
-    #[test]
-    fn parse_stored_timestamp_keeps_the_legacy_formats() {
-        for legacy in ["2026-11-01T20:13:04", "2026-11-01 20:13:04"] {
-            assert_eq!(
-                parse_stored_timestamp(legacy)
-                    .expect("legacy timestamp")
-                    .to_rfc3339(),
-                "2026-11-01T20:13:04+00:00"
-            );
-        }
-        assert!(parse_stored_timestamp("not a timestamp").is_none());
-    }
-
-    #[test]
-    fn first_seen_days_counts_from_the_oldest_recorded_command() {
-        let tracker = Tracker::new_in_memory().expect("in-memory tracker");
-        assert_eq!(tracker.first_seen_days().expect("empty db"), 0);
-        let oldest = (Utc::now() - chrono::Duration::days(17)).to_rfc3339();
-        insert_weekly_command(&tracker, &oldest, "/p", "rtk git status", 100, 10, 1);
-        insert_weekly_command(
-            &tracker,
-            &Utc::now().to_rfc3339(),
-            "/p",
-            "rtk ls",
-            100,
-            10,
-            1,
-        );
-        assert_eq!(tracker.first_seen_days().expect("first seen"), 17);
-    }
-
-    #[test]
     fn test_cleanup_old_prunes_beyond_configured_history_days() {
         let t = tracker_with_10_day_old_rows(3);
 
@@ -1934,9 +1788,11 @@ mod tests {
             "10-day-old hook decision should be pruned at 3-day retention"
         );
         assert!(
-            t.attribution("pipeline", 30)
-                .expect("query engine attribution")
-                .is_empty(),
+            t.conn
+                .query_row("SELECT COUNT(*) FROM engine_attribution", [], |r| r
+                    .get::<_, i64>(0))
+                .expect("count engine attribution")
+                == 0,
             "10-day-old engine attribution should be pruned at 3-day retention"
         );
     }
@@ -1969,9 +1825,10 @@ mod tests {
             "10-day-old hook decision should survive 30-day retention"
         );
         assert_eq!(
-            t.attribution("pipeline", 30)
-                .expect("query engine attribution")
-                .len(),
+            t.conn
+                .query_row("SELECT COUNT(*) FROM engine_attribution", [], |r| r
+                    .get::<_, i64>(0))
+                .expect("count engine attribution"),
             1,
             "10-day-old engine attribution should survive 30-day retention"
         );
@@ -4139,19 +3996,6 @@ mod tests {
 
         let current = Tracker::new_in_memory().expect("in-memory tracker");
         assert_eq!(current.not_upgraded(), None);
-    }
-
-    #[test]
-    fn test_behind_db_names_the_cause_of_a_missing_table() {
-        let tmp = test_isolation::tempdir();
-        let tracker = behind_tracker(read_only_db_at(tmp.path(), SchemaVersion::Initial));
-        let err = tracker
-            .attribution("pipeline", 30)
-            .expect_err("engine_attribution does not exist");
-        assert_eq!(
-            err.to_string(),
-            "no such table: engine_attribution (tracking database was not upgraded: disk full)"
-        );
     }
 
     #[test]

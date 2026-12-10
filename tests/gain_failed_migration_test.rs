@@ -86,10 +86,6 @@ fn every_gain_report_says_the_database_was_not_upgraded() {
         &["--failures"],
         &["--history"],
         &["--format", "json"],
-        &["--by-method"],
-        &["--by-rule"],
-        &["--shadow"],
-        &["--pipeline", "x"],
     ] {
         let output = gain(&tracking, args);
         let stderr = String::from_utf8_lossy(&output.stderr);

@@ -40,92 +40,6 @@ pub(crate) fn configure_console_color() {
     }
 }
 
-/// `--format json` for the attribution views: the same rows the text view
-/// prints, as data. Sections appear only when their flag was asked for.
-fn attribution_json(
-    tracker: &Tracker,
-    by_method: bool,
-    by_rule: bool,
-    by_layer: bool,
-    by_pipeline: bool,
-    shadow: bool,
-    days: u32,
-) -> Result<()> {
-    use serde_json::json;
-    let rows = |site: &str, dim: &str| -> Result<Vec<serde_json::Value>> {
-        Ok(tracker
-            .attribution_site(site, dim, days)?
-            .iter()
-            .map(|r| {
-                json!({
-                    "name": r.name,
-                    "calls": r.calls,
-                    "tokens_in": r.tokens_in,
-                    "tokens_out": r.tokens_out,
-                    "saved": r.saved(),
-                })
-            })
-            .collect())
-    };
-    let mut out = serde_json::Map::new();
-    out.insert("window_days".into(), json!(days));
-    if shadow {
-        out.insert("shadow".into(), json!(rows("shadow", "rule")?));
-    }
-    if by_method {
-        let mut section = serde_json::Map::new();
-        section.insert("hook".into(), json!(rows("hook", "method")?));
-        if let Some(proxy) = crate::llm_proxy::read_gain_summary() {
-            let methods: Vec<serde_json::Value> = proxy
-                .savings_by_method()
-                .into_iter()
-                .map(|(name, saved)| json!({"name": name, "saved": saved}))
-                .collect();
-            section.insert("proxy".into(), json!(methods));
-            section.insert("retrieve_calls".into(), json!(proxy.retrieve_calls));
-        }
-        out.insert("by_method".into(), json!(section));
-    }
-    if by_rule {
-        out.insert("by_rule".into(), json!(rows("hook", "rule")?));
-        if let Some(proxy) = crate::llm_proxy::read_gain_summary() {
-            let rules: Vec<serde_json::Value> = proxy
-                .by_rule
-                .iter()
-                .map(|(name, saved)| json!({"name": name, "saved": saved}))
-                .collect();
-            out.insert("by_rule_proxy".into(), json!(rules));
-        }
-    }
-    if by_pipeline {
-        out.insert("by_pipeline".into(), json!(rows("hook", "pipeline")?));
-    }
-    if by_layer {
-        let mut per_layer: std::collections::BTreeMap<&'static str, (i64, i64)> =
-            std::collections::BTreeMap::new();
-        for row in tracker.attribution_site("hook", "method", days)? {
-            let layer = "tool_result";
-            let slot = per_layer.entry(layer).or_default();
-            slot.0 += row.calls;
-            slot.1 += row.saved().max(0);
-        }
-        let layers: Vec<serde_json::Value> = per_layer
-            .iter()
-            .map(|(layer, (calls, saved))| json!({"layer": layer, "calls": calls, "saved": saved}))
-            .collect();
-        out.insert("by_layer".into(), json!(layers));
-    }
-    let tasks = rows("task", "task")?;
-    if !tasks.is_empty() {
-        out.insert("tasks".into(), json!(tasks));
-    }
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&serde_json::Value::Object(out))?
-    );
-    Ok(())
-}
-
 /// The `--reset` action, shared by every `rtk gain` arm so no flag
 /// combination can silently drop it. Returns whether the reset ran.
 pub fn run_reset(yes: bool) -> Result<bool> {
@@ -171,459 +85,6 @@ fn tracker_for_report(context: &'static str) -> Result<Tracker> {
     Ok(tracker)
 }
 
-pub fn run_attribution(
-    by_method: bool,
-    by_rule: bool,
-    by_layer: bool,
-    by_pipeline: bool,
-    shadow: bool,
-    format: &str,
-) -> Result<()> {
-    let tracker = tracker_for_report("Failed to open tracking database")?;
-    const DAYS: u32 = 30;
-
-    if format == "json" {
-        return attribution_json(
-            &tracker,
-            by_method,
-            by_rule,
-            by_layer,
-            by_pipeline,
-            shadow,
-            DAYS,
-        );
-    }
-
-    let print_rows = |title: &str, rows: &[crate::core::tracking::AttributionRow]| {
-        println!("{}", title.bold());
-        if rows.is_empty() {
-            println!("  (no data in the last {DAYS} days)");
-            println!();
-            return;
-        }
-        for row in rows {
-            let pct = if row.tokens_in > 0 {
-                row.saved() as f64 / row.tokens_in as f64 * 100.0
-            } else {
-                0.0
-            };
-            println!(
-                "  {:<28} {:>6} calls  {:>10} saved  ({:.0}%)",
-                truncate(&row.name, 28),
-                row.calls,
-                format_tokens(row.saved().max(0) as usize),
-                pct
-            );
-        }
-        println!();
-    };
-
-    if shadow {
-        print_rows(
-            &format!("Shadow — recorded, nothing emitted (last {DAYS}d)"),
-            &tracker.attribution_site("shadow", "rule", DAYS)?,
-        );
-        println!("turn `shadow` off on a rule when its numbers convince you.");
-        println!();
-    }
-
-    if by_layer {
-        let mut per_layer: std::collections::BTreeMap<&'static str, (i64, i64)> =
-            std::collections::BTreeMap::new();
-        for row in tracker.attribution_site("hook", "method", DAYS)? {
-            let layer = "tool_result";
-            let slot = per_layer.entry(layer).or_default();
-            slot.0 += row.calls;
-            slot.1 += row.saved().max(0);
-        }
-        if let Some(proxy) = crate::llm_proxy::read_gain_summary() {
-            for (name, saved) in proxy.savings_by_method() {
-                let _ = name;
-                let layer = "history";
-                let slot = per_layer.entry(layer).or_default();
-                slot.1 += saved.max(0);
-            }
-        }
-        println!("{}", format!("By Layer (last {DAYS}d)").bold());
-        if per_layer.is_empty() {
-            println!("  (no data)");
-        }
-        for (layer, (calls, saved)) in &per_layer {
-            println!(
-                "  {:<14} {:>6} calls  {:>10} saved",
-                layer,
-                calls,
-                format_tokens((*saved).max(0) as usize)
-            );
-        }
-        println!();
-    }
-
-    let tasks = tracker.attribution_site("task", "task", DAYS)?;
-    if !tasks.is_empty() {
-        // Context reduction: the corpus WOULD have put `tokens_in` into the
-        // agent's context; the summary that came back is `tokens_out`. The
-        // difference is context the delegation kept out — a pure token ratio,
-        // no prices. The worker's own spend is a cost, shown on the proxy
-        // Routed line, never netted against these.
-        println!(
-            "{}",
-            format!("Tasks — context kept out (last {DAYS}d)").bold()
-        );
-        for row in &tasks {
-            let kept = (row.tokens_in - row.tokens_out).max(0);
-            let pct = if row.tokens_in > 0 {
-                kept as f64 / row.tokens_in as f64 * 100.0
-            } else {
-                0.0
-            };
-            println!(
-                "  {:<28} {:>6} calls  {:>10} of {:>9} kept out ({:.0}%) est.",
-                truncate(&row.name, 28),
-                row.calls,
-                format_tokens(kept as usize),
-                format_tokens(row.tokens_in.max(0) as usize),
-                pct
-            );
-        }
-        println!();
-    }
-
-    if by_method {
-        print_rows(
-            &format!("By Method — hook site (last {DAYS}d)"),
-            &tracker.attribution_site("hook", "method", DAYS)?,
-        );
-        if let Some(proxy) = crate::llm_proxy::read_gain_summary() {
-            let methods = proxy.savings_by_method();
-            if !methods.is_empty() {
-                println!("{}", "By Method — proxy site (all time)".bold());
-                for (name, saved) in methods {
-                    println!("  {:<28} {:>10} saved", name, format_tokens(saved as usize));
-                }
-                if proxy.retrieve_calls > 0 {
-                    println!(
-                        "  {:<28} {:>10} recovery calls",
-                        "ccr (rtk_retrieve)", proxy.retrieve_calls
-                    );
-                }
-                println!();
-            }
-        }
-    }
-
-    if by_rule {
-        print_rows(
-            &format!("By Rule — hook site (last {DAYS}d)"),
-            &tracker.attribution_site("hook", "rule", DAYS)?,
-        );
-        if let Some(proxy) = crate::llm_proxy::read_gain_summary()
-            && !proxy.by_rule.is_empty()
-        {
-            println!("{}", "By Rule — proxy site (all time)".bold());
-            for (rule, saved) in &proxy.by_rule {
-                println!(
-                    "  {:<28} {:>10} saved",
-                    truncate(rule, 28),
-                    format_tokens((*saved).max(0) as usize)
-                );
-            }
-            println!();
-        }
-    }
-
-    if by_pipeline {
-        print_rows(
-            &format!("By Pipeline — hook site (last {DAYS}d)"),
-            &tracker.attribution_site("hook", "pipeline", DAYS)?,
-        );
-        if let Some(rows) = crate::llm_proxy::savings_by_pipeline()
-            && !rows.is_empty()
-        {
-            println!("{}", "By Pipeline — proxy site (all time)".bold());
-            for row in &rows {
-                let name = if row.name.is_empty() {
-                    "(unknown)"
-                } else {
-                    &row.name
-                };
-                let raw = row.tokens_in + row.tokens_saved;
-                let pct = if raw > 0 {
-                    row.tokens_saved as f64 / raw as f64 * 100.0
-                } else {
-                    0.0
-                };
-                println!(
-                    "  {:<28} {:>6} req    {:>10} saved  ({pct:.0}%)",
-                    truncate(name, 28),
-                    row.requests,
-                    format_tokens(row.tokens_saved.max(0) as usize),
-                );
-            }
-            println!();
-        }
-    }
-
-    let recoveries = tracker.attribution("recovery", DAYS)?;
-    if !recoveries.is_empty() {
-        println!(
-            "{}",
-            format!("Recovery reads — hook site (last {DAYS}d)").bold()
-        );
-        for row in &recoveries {
-            println!("  {:<28} {:>6} recall reads", row.name, row.calls);
-        }
-        println!();
-    }
-
-    Ok(())
-}
-
-/// Reader-facing name for a hook slice subject — which kind of tool output
-/// the pipeline trimmed before it re-entered the context window.
-pub fn subject_slice_label(subject: &str) -> &str {
-    match subject {
-        "shell" => "shell output (bash)",
-        "read" => "file reads",
-        "search" => "search results",
-        "web" => "web content",
-        "mcp" => "MCP tool output",
-        other => other,
-    }
-}
-
-/// The hook-site slices recorded for one pipeline over the window:
-/// `(subject label, calls, tokens_in, saved)`, largest savings first.
-pub fn hook_slices_for(
-    tracker: &Tracker,
-    pipeline: &str,
-    days: u32,
-) -> Result<Vec<(String, i64, i64, i64)>> {
-    let mut out: Vec<(String, i64, i64, i64)> = tracker
-        .attribution_site("hook", "pipeline-slice", days)?
-        .into_iter()
-        .filter_map(|row| {
-            let (pipe, subject) = crate::core::tracking::split_pipeline_slice(&row.name)?;
-            (pipe == pipeline).then(|| {
-                (
-                    subject_slice_label(subject).to_string(),
-                    row.calls,
-                    row.tokens_in,
-                    row.saved().max(0),
-                )
-            })
-        })
-        .collect();
-    out.sort_by_key(|(_, _, _, saved)| std::cmp::Reverse(*saved));
-    Ok(out)
-}
-
-/// `rtk gain --pipeline <name>`: one pipeline, sliced by where its savings
-/// actually land — which tool outputs the hooks trimmed, and which methods
-/// compressed billed input tokens at the proxy.
-pub fn run_pipeline_detail(name: &str) -> Result<()> {
-    let sanitized = crate::core::utils::sanitize_for_terminal(name);
-    let name = sanitized.as_str();
-    let tracker = tracker_for_report("Failed to open tracking database")?;
-    const DAYS: u32 = 30;
-
-    let hook_total = tracker
-        .attribution_site("hook", "pipeline", DAYS)?
-        .into_iter()
-        .find(|r| r.name == name);
-    let slices = hook_slices_for(&tracker, name, DAYS)?;
-    let tasks: Vec<_> = tracker
-        .attribution_site("task", "task", DAYS)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|t| t.tokens_in > 0)
-        .collect();
-    let proxy = crate::llm_proxy::savings_by_pipeline()
-        .and_then(|rows| rows.into_iter().find(|r| r.name == name));
-
-    if hook_total.is_none() && slices.is_empty() && proxy.is_none() && tasks.is_empty() {
-        println!("no recorded savings for pipeline `{name}` (last {DAYS}d hook, all-time proxy)");
-        let mut known: Vec<String> = tracker
-            .attribution_site("hook", "pipeline", DAYS)?
-            .into_iter()
-            .map(|r| r.name)
-            .collect();
-        if let Some(rows) = crate::llm_proxy::savings_by_pipeline() {
-            known.extend(
-                rows.into_iter()
-                    .filter(|r| !r.name.is_empty())
-                    .map(|r| r.name),
-            );
-        }
-        known.sort();
-        known.dedup();
-        if !known.is_empty() {
-            println!("pipelines with data: {}", known.join(", "));
-        }
-        return Ok(());
-    }
-
-    println!("{}", styled(&format!("Pipeline: {name}"), true));
-    println!("{}", "═".repeat(60));
-    println!(
-        "{}",
-        "last 30d hooks and delegation · all-time proxy · figures est. (≈ bytes/4)".dimmed()
-    );
-    println!();
-
-    if hook_total.is_some() || !slices.is_empty() {
-        println!(
-            "{}",
-            styled(
-                "Agent hooks — tool output trimmed before it re-enters context (last 30d)",
-                true
-            )
-        );
-        println!("{}", "─".repeat(60));
-        for (label, calls, tokens_in, saved) in &slices {
-            print_pipeline_row(
-                &truncate(label, 22),
-                format!("{calls} calls"),
-                *saved,
-                pct_of(*saved, *tokens_in),
-            );
-        }
-        if let Some(total) = &hook_total {
-            print_pipeline_row(
-                "total",
-                format!("{} calls", total.calls),
-                total.saved().max(0),
-                pct_of(total.saved().max(0), total.tokens_in),
-            );
-            let sliced: i64 = slices.iter().map(|(_, _, _, saved)| *saved).sum();
-            if sliced < total.saved().max(0) {
-                println!(
-                    "  {}",
-                    "(rows recorded before per-slice tracking count only in the total)".dimmed()
-                );
-            }
-        }
-        println!();
-    }
-
-    if !tasks.is_empty() {
-        println!(
-            "{}",
-            styled(
-                "Delegation — context a worker read for you, kept out of your window (session-wide, last 30d)",
-                true
-            )
-        );
-        println!("{}", "─".repeat(60));
-        for t in &tasks {
-            let kept = (t.tokens_in - t.tokens_out).max(0);
-            println!(
-                "  {:<22} {:>8}  {:>10} kept out of context",
-                truncate(&t.name, 22),
-                format!("{} reads", t.calls),
-                format_tokens(kept as usize),
-            );
-        }
-        println!();
-    }
-
-    if let Some(row) = &proxy {
-        println!(
-            "{}",
-            styled(
-                "LLM proxy — billed input tokens compressed before forwarding (all time)",
-                true
-            )
-        );
-        println!("{}", "─".repeat(60));
-        let raw = row.tokens_in + row.tokens_saved;
-        print_pipeline_row(
-            "input tokens",
-            format!("{} req", row.requests),
-            row.tokens_saved.max(0),
-            pct_of(row.tokens_saved.max(0), raw),
-        );
-        for (method, saved) in row.savings_by_method() {
-            println!(
-                "    {:<22} {:>10} saved",
-                truncate(method, 22),
-                format_tokens(saved.max(0) as usize)
-            );
-        }
-        if row.cache_read + row.cache_created > 0 {
-            let hit = row.cache_read as f64 / (row.cache_read + row.cache_created) as f64 * 100.0;
-            print_kpi(
-                "  prompt cache",
-                format!(
-                    "{} read · {} written  (hit {hit:.0}%)",
-                    format_tokens(row.cache_read.max(0) as usize),
-                    format_tokens(row.cache_created.max(0) as usize),
-                ),
-            );
-            let cache_raw = row.tokens_in + row.cache_read + row.cache_created;
-            if cache_raw > 0 {
-                let billed = row.tokens_in as f64
-                    + row.cache_read as f64 * 0.1
-                    + row.cache_created as f64 * 1.25;
-                let effect = (1.0 - billed / cache_raw as f64) * 100.0;
-                print_kpi(
-                    "  cache effect",
-                    format!(
-                        "input billed at ~{:.0}% of raw (-{:.0}%) est.",
-                        100.0 - effect,
-                        effect
-                    ),
-                );
-            }
-        }
-        println!();
-    }
-
-    println!(
-        "{}",
-        "Output tokens are not compressed by pipelines; directives (e.g. terse-output) shape them \
-         but are not metered per pipeline yet."
-            .dimmed()
-    );
-    Ok(())
-}
-
-fn pct_of(saved: i64, base: i64) -> f64 {
-    if base > 0 {
-        saved as f64 / base as f64 * 100.0
-    } else {
-        0.0
-    }
-}
-
-fn pipeline_meter(pct: f64) -> String {
-    let width = 10usize;
-    let filled = (((pct / 100.0) * width as f64).round() as usize).min(width);
-    let bar = format!("{}{}", "█".repeat(filled), "░".repeat(width - filled));
-    if std::io::stdout().is_terminal() {
-        if pct >= 60.0 {
-            bar.green().to_string()
-        } else if pct >= 25.0 {
-            bar.yellow().to_string()
-        } else {
-            bar.dimmed().to_string()
-        }
-    } else {
-        bar
-    }
-}
-
-fn print_pipeline_row(label: &str, activity: String, saved: i64, pct: f64) {
-    println!(
-        "  {:<22} {:>8}  {:>10} saved  {} {:>3.0}%",
-        label,
-        activity,
-        format_tokens(saved.max(0) as usize),
-        pipeline_meter(pct),
-        pct,
-    );
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     project: bool, // added: per-project scope flag
@@ -641,7 +102,6 @@ pub fn run(
     reset: bool,
     yes: bool,
     watch: bool,
-    text: bool,
     _verbose: u8,
 ) -> Result<()> {
     if recalls && !reset {
@@ -660,17 +120,9 @@ pub fn run(
         return show_failures(&tracker, project_scope.as_deref());
     }
 
-    // A bare `rtk gain` auto-launches the live dashboard once the llm-proxy
-    // is running -- any flag that asks for a specific static view (a time
-    // breakdown, an export format, history/graph/quota, or an explicit
-    // --text) opts back out, and so does a non-TTY stdout (piped/redirected).
-    let default_view_requested =
-        !daily && !weekly && !monthly && !all && !history && !graph && !quota && format == "text";
     let stdout_is_tty = std::io::stdout().is_terminal();
-    let auto_watch =
-        !text && default_view_requested && stdout_is_tty && crate::llm_proxy::is_reachable();
 
-    match watch_dispatch(watch, auto_watch, stdout_is_tty) {
+    match watch_dispatch(watch, stdout_is_tty) {
         WatchDispatch::Tui => return super::gain_tui::run(project_scope.as_deref()),
         WatchDispatch::TextFallback => {
             eprintln!("rtk: --watch needs a terminal; showing the text view instead");
@@ -716,26 +168,15 @@ pub fn run(
         eprintln!();
     }
 
-    // Separate savings source (LLM request/response compression, not
-    // command-output filtering) -- see `llm_proxy::read_gain_summary`.
-    let proxy_summary = crate::llm_proxy::read_gain_summary().filter(|p| p.total_requests > 0);
-
     // `total_commands` counts only the rows that made it under the headline
     // input cap (`HEADLINE_INPUT_CAP_TOKENS`); every row above it is counted
     // in `oversized_excluded` instead. So a tracker whose rows are all
     // oversized has rows but no headline rows, and asking only about
     // `total_commands` would call that an empty database. The empty state is
     // for a tracker with no rows at all.
-    if summary.total_commands == 0 && summary.oversized_excluded == 0 && proxy_summary.is_none() {
+    if summary.total_commands == 0 && summary.oversized_excluded == 0 {
         println!("No tracking data yet.");
         println!("Run some rtk commands to start tracking savings.");
-        // A reachable daemon with no rows is the confusing case: the user has
-        // started it and expects numbers. Say what is actually missing. Printed
-        // only when it is running, so this costs nothing for anyone who does
-        // not use the proxy.
-        if crate::llm_proxy::is_reachable() {
-            println!("LLM proxy: {}", crate::llm_proxy::no_data_hint());
-        }
         println!();
         return Ok(());
     }
@@ -779,140 +220,6 @@ pub fn run(
         print_efficiency_meter(summary.avg_savings_pct);
         print_oversized_excluded(summary.oversized_excluded);
         println!();
-
-        if let Some(proxy) = &proxy_summary {
-            println!(
-                "{}",
-                styled(
-                    &format!("LLM Proxy ({} llm-proxy)", crate::llm_proxy::cli_name()),
-                    true
-                )
-            );
-            println!("{}", "─".repeat(60));
-            print_kpi("Requests", proxy.total_requests.to_string());
-            if proxy.failed_requests > 0 {
-                print_kpi(
-                    "Failed",
-                    format!("{} (excluded from cost)", proxy.failed_requests),
-                );
-            }
-            print_kpi("Tokens in", format_tokens(proxy.tokens_in.max(0) as usize));
-            print_kpi(
-                "Tokens out",
-                format_tokens(proxy.tokens_out.max(0) as usize),
-            );
-            // Three levers, three units — each scored on what it touched.
-            // There is no honest stored denominator for a trim percentage
-            // (prefix-dominated tokens_in; history re-counted by the
-            // composition sums), so this line stays absolute and the
-            // per-mechanism ratios live in the pipeline ledger below.
-            if proxy.trimmed_requests > 0 {
-                print_kpi(
-                    "Trimmed in flight",
-                    format!(
-                        "{} removed across the {} req it touched (per-mechanism ratios below)",
-                        format_tokens(proxy.tokens_saved.max(0) as usize),
-                        proxy.trimmed_requests,
-                    ),
-                );
-            } else {
-                print_kpi(
-                    "Trimmed in flight",
-                    format!(
-                        "{} (transforms only)",
-                        format_tokens(proxy.tokens_saved.max(0) as usize)
-                    ),
-                );
-            }
-            // Routing is the one proxy lever the trim figure cannot see: it
-            // moves tokens to a cheaper biller instead of removing them. The
-            // measured fact is tokens displaced; dollars appear only when the
-            // operator configured prices (rtk ships none).
-            if proxy.routed_requests > 0 {
-                let mut line = format!(
-                    "{} req · {} in ran on the task model, not the session model",
-                    proxy.routed_requests,
-                    format_tokens(proxy.routed_tokens_in.max(0) as usize),
-                );
-                if proxy.routed_cost_usd > 0.0 || proxy.routed_saved_usd > 0.0 {
-                    let routed_pct = proxy.routed_saved_usd.max(0.0)
-                        / (proxy.routed_cost_usd + proxy.routed_saved_usd).max(f64::MIN_POSITIVE)
-                        * 100.0;
-                    line.push_str(&format!(
-                        " · ${:.4} spent · {} (-{:.0}%) vs the session model est.",
-                        proxy.routed_cost_usd.max(0.0),
-                        crate::llm_proxy::approx_usd(proxy.routed_saved_usd),
-                        routed_pct
-                    ));
-                } else {
-                    line.push_str(" (cheaper model, not fewer tokens)");
-                }
-                print_kpi("Routed", line);
-            }
-            // Per-method attribution, only for methods that actually ran --
-            // a CCR-only daemon prints one line, not three with two zeroes.
-            // Skipped entirely when there is only one, since the "Tokens
-            // saved" line above already says the same number.
-            let by_method = proxy.savings_by_method();
-            if by_method.len() > 1 || !proxy.by_rule.is_empty() {
-                for (method, saved) in by_method {
-                    print_kpi(
-                        &format!("  via {method}"),
-                        format_tokens(saved.max(0) as usize),
-                    );
-                    if method == crate::llm_proxy::RULES_METHOD {
-                        for (rule, saved) in proxy.by_rule.iter().take(PANEL_RULES) {
-                            print_kpi(
-                                &format!("    {rule}"),
-                                format_tokens((*saved).max(0) as usize),
-                            );
-                        }
-                        if proxy.by_rule.len() > PANEL_RULES {
-                            print_kpi(
-                                "    …",
-                                format!(
-                                    "{} more · rtk gain --by-rule",
-                                    proxy.by_rule.len() - PANEL_RULES
-                                ),
-                            );
-                        }
-                    }
-                }
-            }
-            // Printed next to the savings because the two must be read
-            // together: a compressed body that is not byte-stable across turns
-            // invalidates the upstream prefix, and one such event costs more
-            // than the compression saves.
-            if proxy.retrieve_calls > 0 {
-                print_kpi("Recovery calls", proxy.retrieve_calls.to_string());
-            }
-            if let Some(hit) = proxy.cache_hit_ratio() {
-                print_kpi("Cache hit", format!("{:.1}%", hit * 100.0));
-                // The cache is usually the largest saver in the whole session,
-                // and the bare hit ratio hides that. Shown as a
-                // percentage of raw input: user-agnostic, provider-reported
-                // counts, published multipliers.
-                if let Some(effect) = proxy.cache_effect_pct() {
-                    print_kpi(
-                        "Cache effect",
-                        format!(
-                            "input billed at ~{:.0}% of raw (-{:.0}%) est.",
-                            100.0 - effect,
-                            effect
-                        ),
-                    );
-                }
-                if proxy.cache_fractures > 0 {
-                    print_kpi(
-                        "  fractures",
-                        format!("{} recent", proxy.cache_fractures)
-                            .yellow()
-                            .to_string(),
-                    );
-                }
-            }
-            println!();
-        }
 
         let untrusted_filters = crate::hooks::trust::untrusted_active_filter_count();
         if untrusted_filters > 0 {
@@ -1090,10 +397,6 @@ pub fn run(
             println!("      Actual limits use rolling 5-hour windows, not monthly caps.");
         }
 
-        if stdout_is_tty {
-            print_pro_hint_if_due(&tracker);
-        }
-
         return Ok(());
     }
 
@@ -1143,9 +446,6 @@ fn styled(text: &str, strong: bool) -> String {
         text.to_string()
     }
 }
-
-/// Print a key-value pair in KPI layout. // added
-const PANEL_RULES: usize = 5;
 
 fn print_kpi(label: &str, value: String) {
     println!("{:<18} {}", format!("{label}:"), value);
@@ -1725,58 +1025,13 @@ enum WatchDispatch {
     Text,
 }
 
-fn watch_dispatch(watch: bool, auto_watch: bool, stdout_is_tty: bool) -> WatchDispatch {
+fn watch_dispatch(watch: bool, stdout_is_tty: bool) -> WatchDispatch {
     if watch && !stdout_is_tty {
         WatchDispatch::TextFallback
-    } else if watch || auto_watch {
+    } else if watch {
         WatchDispatch::Tui
     } else {
         WatchDispatch::Text
-    }
-}
-
-const PRO_HINT_MIN_DAYS: i64 = 7;
-const PRO_HINT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-const PRO_HINT_MARKER: &str = "pro-hint-shown";
-
-fn pro_hint_due(
-    enabled: bool,
-    env_off: bool,
-    first_seen_days: i64,
-    since_last_shown: Option<std::time::Duration>,
-) -> bool {
-    let interval_passed = match since_last_shown {
-        Some(elapsed) => elapsed >= PRO_HINT_INTERVAL,
-        None => true,
-    };
-    enabled && !env_off && first_seen_days >= PRO_HINT_MIN_DAYS && interval_passed
-}
-
-fn print_pro_hint_if_due(tracker: &Tracker) {
-    let enabled = crate::core::config::cached_config().display.pro_hint;
-    let env_off = matches!(
-        crate::core::user_env::var("RTK_PRO_HINT").as_deref(),
-        Some("0")
-    );
-    let first_seen_days = tracker.first_seen_days().unwrap_or(0);
-    let marker = crate::core::tracking::get_db_path()
-        .ok()
-        .map(|db| db.with_file_name(PRO_HINT_MARKER));
-    let since_last_shown = marker
-        .as_ref()
-        .and_then(|m| std::fs::metadata(m).ok())
-        .and_then(|md| md.modified().ok())
-        .and_then(|t| t.elapsed().ok());
-    if !pro_hint_due(enabled, env_off, first_seen_days, since_last_shown) {
-        return;
-    }
-    println!(
-        "{}",
-        "Across a team? Spend by team and person, budgets, audit: pro.rtk-ai.app".dimmed()
-    );
-    println!();
-    if let Some(m) = marker {
-        let _ = std::fs::write(m, b"");
     }
 }
 
@@ -1804,55 +1059,22 @@ mod tests {
     }
 
     #[test]
-    fn pro_hint_waits_a_week_then_once_a_day() {
-        let day = std::time::Duration::from_secs(24 * 60 * 60);
-        assert!(!pro_hint_due(true, false, 0, None));
-        assert!(!pro_hint_due(true, false, 6, None));
-        assert!(pro_hint_due(true, false, 7, None));
-        assert!(!pro_hint_due(true, false, 30, Some(day / 2)));
-        assert!(pro_hint_due(true, false, 30, Some(day)));
-    }
-
-    #[test]
-    fn pro_hint_respects_config_and_env() {
-        assert!(!pro_hint_due(false, false, 30, None));
-        assert!(!pro_hint_due(true, true, 30, None));
-    }
-
-    #[test]
     fn watch_without_tty_falls_back_to_text() {
         assert!(matches!(
-            watch_dispatch(true, false, false),
-            WatchDispatch::TextFallback
-        ));
-        assert!(matches!(
-            watch_dispatch(true, true, false),
+            watch_dispatch(true, false),
             WatchDispatch::TextFallback
         ));
     }
 
     #[test]
     fn watch_with_tty_launches_tui() {
-        assert!(matches!(
-            watch_dispatch(true, false, true),
-            WatchDispatch::Tui
-        ));
-        assert!(matches!(
-            watch_dispatch(false, true, true),
-            WatchDispatch::Tui
-        ));
+        assert!(matches!(watch_dispatch(true, true), WatchDispatch::Tui));
     }
 
     #[test]
     fn no_watch_request_stays_on_text_view() {
-        assert!(matches!(
-            watch_dispatch(false, false, true),
-            WatchDispatch::Text
-        ));
-        assert!(matches!(
-            watch_dispatch(false, false, false),
-            WatchDispatch::Text
-        ));
+        assert!(matches!(watch_dispatch(false, true), WatchDispatch::Text));
+        assert!(matches!(watch_dispatch(false, false), WatchDispatch::Text));
     }
 
     #[test]
