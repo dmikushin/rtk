@@ -66,12 +66,12 @@ std::string debug_optional_value_spec(const std::optional<ValueSpec>& value) {
 /// `{:?}` of `detail::Spelling`: `Getopt { short: Some("n"), long: None }` /
 /// `Atomic(["c", "configuration"])`.
 std::string debug_spelling(const detail::Spelling& spelling) {
-  if (const auto* getopt =
-          std::get_if<detail::Spelling::Getopt>(&spelling.value)) {
-    return fmt::format("Getopt {{ short: {}, long: {} }}", debug_optional_str(getopt->short_),
-                       debug_optional_str(getopt->long_));
+  if (spelling.is_getopt()) {
+    return fmt::format("Getopt {{ short: {}, long: {} }}",
+                       debug_optional_str(spelling.getopt.short_),
+                       debug_optional_str(spelling.getopt.long_));
   }
-  const auto& atomic = std::get<detail::Spelling::Atomic>(spelling.value);
+  const auto& atomic = spelling.atomic;
   std::string names = "[";
   for (size_t index = 0; index < atomic.names.size(); index++) {
     if (index != 0) names += ", ";
@@ -377,20 +377,18 @@ std::string Flag::to_string_debug() const {
 
 /// Whether a `kind` token named `name` is this flag, under `dialect`'s naming rules.
 bool Flag::is_spelled(TokenKind kind, std::string_view name, const Dialect& dialect) const {
-  const auto* getopt = std::get_if<detail::Spelling::Getopt>(&spelling.value);
-  const auto* atomic = std::get_if<detail::Spelling::Atomic>(&spelling.value);
   switch (kind) {
     case TokenKind::Short:
-      if (getopt != nullptr) {
-        return getopt->short_.has_value() && *getopt->short_ == name;
+      if (spelling.is_getopt()) {
+        return spelling.getopt.short_.has_value() && *spelling.getopt.short_ == name;
       }
       return false;
     case TokenKind::Long:
-      if (getopt != nullptr) {
-        return getopt->long_.has_value() &&
-               flag_name_matches(name, *getopt->long_, dialect);
+      if (spelling.is_getopt()) {
+        return spelling.getopt.long_.has_value() &&
+               flag_name_matches(name, *spelling.getopt.long_, dialect);
       }
-      for (const std::string_view& known : atomic->names) {
+      for (const std::string_view& known : spelling.atomic.names) {
         if (flag_name_matches(name, known, dialect)) return true;
       }
       return false;
@@ -403,11 +401,11 @@ bool Flag::is_spelled(TokenKind kind, std::string_view name, const Dialect& dial
 
 /// Whether `prefix` begins one of this flag's `Long` spellings under `dialect`'s naming rules.
 bool Flag::has_long_prefix(std::string_view prefix, const Dialect& dialect) const {
-  if (const auto* getopt = std::get_if<detail::Spelling::Getopt>(&spelling.value)) {
-    return getopt->long_.has_value() &&
-           name_begins_with(*getopt->long_, prefix, dialect);
+  if (spelling.is_getopt()) {
+    return spelling.getopt.long_.has_value() &&
+           name_begins_with(*spelling.getopt.long_, prefix, dialect);
   }
-  const auto& atomic = std::get<detail::Spelling::Atomic>(spelling.value);
+  const auto& atomic = spelling.atomic;
   for (const std::string_view& name : atomic.names) {
     if (name_begins_with(name, prefix, dialect)) return true;
   }
@@ -792,11 +790,15 @@ void assert_takes_value_table(const Grammar& grammar, std::span<const TakesValue
     for (const Flag& flag : flag_table) {
       // Every name an atomic flag answers to is a `Long` spelling of it.
       std::vector<std::pair<TokenKind, std::string_view>> declared;
-      if (const auto* getopt = std::get_if<detail::Spelling::Getopt>(&flag.spelling.value)) {
-        if (getopt->short_.has_value()) declared.emplace_back(TokenKind::Short, *getopt->short_);
-        if (getopt->long_.has_value()) declared.emplace_back(TokenKind::Long, *getopt->long_);
+      if (flag.spelling.is_getopt()) {
+        if (flag.spelling.getopt.short_.has_value()) {
+          declared.emplace_back(TokenKind::Short, *flag.spelling.getopt.short_);
+        }
+        if (flag.spelling.getopt.long_.has_value()) {
+          declared.emplace_back(TokenKind::Long, *flag.spelling.getopt.long_);
+        }
       } else {
-        const auto& atomic = std::get<detail::Spelling::Atomic>(flag.spelling.value);
+        const auto& atomic = flag.spelling.atomic;
         for (const std::string_view& name : atomic.names) {
           declared.emplace_back(TokenKind::Long, name);
         }

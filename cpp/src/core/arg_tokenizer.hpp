@@ -578,15 +578,30 @@ class Spelling {
     }
   };
 
-  using Value = std::variant<Getopt, Atomic>;
+  /// Which alternative is live. A tag rather than `std::variant`: these flags are
+  /// `inline constexpr` data, and libstdc++ 12 — the release image's compiler —
+  /// refuses to evaluate a `variant` in a constant expression (`__addressof` of an
+  /// alternative), while it evaluates a tagged struct freely. Same reason
+  /// `TokenKind` and `PipelineSafety` above are tagged structs.
+  enum class Kind { Getopt, Atomic };
 
-  constexpr Spelling(Getopt v) : value(v) {}  // NOLINT: Getopt { short, long }
-  constexpr Spelling(Atomic v) : value(v) {}  // NOLINT: Atomic(names)
+  constexpr Spelling(Getopt v) : kind(Kind::Getopt), getopt(v) {}  // NOLINT: Getopt { short, long }
+  constexpr Spelling(Atomic v) : kind(Kind::Atomic), atomic(v) {}  // NOLINT: Atomic(names)
 
-  Value value;
+  Kind kind = Kind::Getopt;
+  Getopt getopt{};
+  Atomic atomic{};
 
-  constexpr bool operator==(const Spelling&) const = default;
-  constexpr bool operator!=(const Spelling&) const = default;
+  /// The live alternatives. Returned by value: taking a member's address inside a
+  /// `constexpr` function is what libstdc++ 12 refuses, and these are read from
+  /// constant-evaluated flag tables.
+  constexpr bool is_getopt() const { return kind == Kind::Getopt; }
+
+  constexpr bool operator==(const Spelling& other) const {
+    if (kind != other.kind) return false;
+    return kind == Kind::Getopt ? getopt == other.getopt : atomic == other.atomic;
+  }
+  constexpr bool operator!=(const Spelling& other) const { return !(*this == other); }
 };
 
 }  // namespace detail
@@ -665,16 +680,8 @@ struct Flag {
   /// this crate is, the panic is a compile error; a call evaluated at run time panics at run
   /// time.
   constexpr Flag takes(ValueSpec spec) const {
-    bool has_short = false;
-    bool has_whole = false;
-    if (const detail::Spelling::Getopt* getopt_ =
-        std::get_if<detail::Spelling::Getopt>(&spelling.value)) {
-      has_short = getopt_->short_.has_value();
-      has_whole = getopt_->long_.has_value();
-    } else {
-      has_short = false;
-      has_whole = true;
-    }
+    const bool has_short = spelling.is_getopt() && spelling.getopt.short_.has_value();
+    const bool has_whole = !spelling.is_getopt() || spelling.getopt.long_.has_value();
     if (!(has_short || !spec.is_solo_only())) {
       if (std::is_constant_evaluated()) {
         throw "a flag with no short spelling cannot be solo-only: declare ValueSpec::value()";
@@ -727,10 +734,10 @@ struct Flag {
   constexpr bool fits(SingleDash single_dash) const {
     switch (single_dash) {
       case SingleDash::Cluster:
-        return std::holds_alternative<detail::Spelling::Getopt>(spelling.value);
+        return spelling.kind == detail::Spelling::Kind::Getopt;
       case SingleDash::Atomic:
       case SingleDash::AtomicAliasingLong:
-        return std::holds_alternative<detail::Spelling::Atomic>(spelling.value);
+        return spelling.kind == detail::Spelling::Kind::Atomic;
     }
     return false;
   }
