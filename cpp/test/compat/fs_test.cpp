@@ -87,8 +87,11 @@ TEST(Fs, ReadAndWrite) {
   EXPECT_EQ(rtk::fs::read(dir / "bad.bin").value(), std::string("a\xff\x62", 3));
 
   // Valid multi-byte UTF-8 is fine.
-  EXPECT_TRUE(rtk::fs::write(dir / "utf8", "caf\xc3\xa9").is_ok());
-  ASSERT_EQ(rtk::fs::read_to_string(dir / "utf8").value(), "caf\xc3\xa9");
+  constexpr std::string_view utf8 = "caf\xc3\xa9 中 あ 🙂";
+  ASSERT_TRUE(rtk::fs::write(dir / "utf8", utf8).is_ok());
+  auto text = rtk::fs::read_to_string(dir / "utf8");
+  ASSERT_TRUE(text.is_ok());
+  EXPECT_EQ(text.value(), utf8);
 }
 
 TEST(Fs, NotFoundErrors) {
@@ -483,9 +486,15 @@ TEST(Fs, ReadDir) {
   EXPECT_EQ(names, (std::vector<std::string>{"d1", "f1", "l1"}));
   // entries carry the lstat view, sorted-independent
   for (const auto& e : entries.value()) {
-    if (e.file_name == "d1") EXPECT_EQ(e.kind, rtk::fs::FileKind::Dir);
-    if (e.file_name == "f1") EXPECT_EQ(e.kind, rtk::fs::FileKind::File);
-    if (e.file_name == "l1") EXPECT_EQ(e.kind, rtk::fs::FileKind::Symlink);
+    if (e.file_name == "d1") {
+      EXPECT_EQ(e.kind, rtk::fs::FileKind::Dir);
+    }
+    if (e.file_name == "f1") {
+      EXPECT_EQ(e.kind, rtk::fs::FileKind::File);
+    }
+    if (e.file_name == "l1") {
+      EXPECT_EQ(e.kind, rtk::fs::FileKind::Symlink);
+    }
   }
 
   // read_dir on a file: NotADirectory

@@ -36,6 +36,33 @@ inline constexpr int32_t EXIT_COMMAND_NOT_EXECUTABLE = 126;
 inline constexpr std::string_view SHELL_ARITY_MESSAGE =
     "--shell takes the complete command as one quoted argument";
 
+/// The `Ready` variant of [`Launch`]: the command to spawn.
+struct Ready {
+  /// Rust's tuple field `.0`.
+  rtk::Command command;
+};
+
+/// What a shell prints, and exits with, for a program it cannot run.
+///
+/// Declared before [`Launch`], which is the one place this header departs from
+/// the Rust file's order: `std::variant` requires every alternative to be
+/// complete ([variant.any] — "Ill-formed unless all of the types are complete"),
+/// where Rust only names the type here and spells it out below. The names and
+/// the members are unchanged.
+struct Unrunnable {
+  /// The line a shell writes to stderr, in RTK's voice.
+  std::string message;
+  /// [`EXIT_COMMAND_NOT_FOUND`] or [`EXIT_COMMAND_NOT_EXECUTABLE`].
+  int32_t code;
+
+  // `impl Unrunnable`'s two constructors: private in Rust. Rust's privacy is
+  // module-wide and reaches them from this module's free functions, which in
+  // C++ would take friend declarations. They are therefore public, as the only
+  // way to keep the Rust file's signatures.
+  static Unrunnable not_found(std::string_view program);
+  static Unrunnable not_executable(std::string_view program, std::string_view reason);
+};
+
 // Rust: `enum Launch { Ready(Command), Unrunnable(Unrunnable) }` — an enum with
 // data, so a `std::variant` of structs named after its variants. The two arms
 // are not shaped alike, because only one of them would need a name invented:
@@ -50,41 +77,12 @@ inline constexpr std::string_view SHELL_ARITY_MESSAGE =
 //   `Launch::Ready(cmd)`          -> `Ready{cmd}` / `std::get_if<Ready>(&launch)->command`
 //   `Launch::Unrunnable(outcome)` -> `std::get<Unrunnable>(launch)`
 
-/// The `Ready` variant of [`Launch`]: the command to spawn.
-struct Ready {
-  /// Rust's tuple field `.0`.
-  rtk::Command command;
-};
-
-/// The `Unrunnable` variant of [`Launch`], and its payload. Defined below, in
-/// the Rust file's order: `Launch` names it before `struct Unrunnable` spells
-/// it out, and a `std::variant` alternative may be incomplete where the variant
-/// is only named, as it is here.
-struct Unrunnable;
-
 /// A command ready to spawn, or the reason it can never run.
 ///
 /// A program that cannot be run is an execution outcome, not an RTK error: the
 /// runners render it through their own failure path and exit with the code the
 /// shell they replaced would have returned.
 using Launch = std::variant<Ready, Unrunnable>;
-
-/// What a shell prints, and exits with, for a program it cannot run.
-struct Unrunnable {
-  /// The line a shell writes to stderr, in RTK's voice.
-  std::string message;
-  /// [`EXIT_COMMAND_NOT_FOUND`] or [`EXIT_COMMAND_NOT_EXECUTABLE`].
-  int32_t code;
-
-  // `impl Unrunnable`'s two constructors: private in Rust. Rust's privacy is
-  // module-wide and reaches them from this module's free functions, which in
-  // C++ would take friend declarations — and `spawn_failure`'s declaration
-  // names `std::optional<Unrunnable>`, which cannot be formed until this class
-  // is complete. They are therefore public, as the only way to keep both the
-  // Rust file's declaration order and its signatures.
-  static Unrunnable not_found(std::string_view program);
-  static Unrunnable not_executable(std::string_view program, std::string_view reason);
-};
 
 /// Map a spawn failure to the answer a shell would have given, or `None` when it
 /// is not about the program itself.

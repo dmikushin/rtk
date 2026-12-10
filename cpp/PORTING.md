@@ -222,3 +222,6 @@ Add the `.cpp` files of the modules you call to `RTK_ONLY` when they exist
 (`ls cpp/src/...`). Write large files in several steps (a first Write, then
 appends), never one enormous tool call. You have a limited number of turns:
 read the Rust file once, completely, then translate in order.
+
+`std::env::args()` / `args_os()` is `rtk::env::args()` (`compat/args.hpp`),
+recorded by `main()` with `rtk::env::set_args(argc, argv)` first thing.

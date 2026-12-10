@@ -6,6 +6,8 @@
 
 #include "compat/fs.hpp"
 
+#include "compat/str.hpp"
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -19,111 +21,6 @@
 namespace rtk::fs {
 
 namespace {
-
-// ---- UTF-8 -----------------------------------------------------------------
-//
-// `std::str::from_utf8(bytes).is_ok()` for read_to_string. This is core's
-// run_utf8_validation (library/core/src/str/validations.rs) without the
-// word-at-a-time fast path, which only changes speed.
-
-/// https://tools.ietf.org/html/rfc3629
-constexpr uint8_t UTF8_CHAR_WIDTH[256] = {
-    // 1  2  3  4  5  6  7  8  9  A  B  C  D  E  F
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 0
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 1
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 2
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 3
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 4
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 5
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 6
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,  // 7
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 8
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 9
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // A
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // B
-    0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,  // C
-    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,  // D
-    3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,  // E
-    4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // F
-};
-
-bool is_valid_utf8(std::string_view v) {
-  size_t index = 0;
-  size_t len = v.size();
-
-  while (index < len) {
-    auto next = [&]() -> uint8_t {
-      index += 1;
-      // we needed data, but there was none: error!
-      return index < len ? static_cast<uint8_t>(v[index]) : 0;
-    };
-    auto is_cont = [](uint8_t b) { return (b & 192) == 128; };
-
-    auto first = static_cast<uint8_t>(v[index]);
-    if (first >= 128) {
-      switch (UTF8_CHAR_WIDTH[first]) {
-        case 2:
-          if (!is_cont(next())) return false;
-          break;
-        case 3:
-          switch (next()) {
-            case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4: case 0xA5:
-            case 0xA6: case 0xA7: case 0xA8: case 0xA9: case 0xAA: case 0xAB:
-            case 0xAC: case 0xAD: case 0xAE: case 0xAF:
-            case 0xB0: case 0xB1: case 0xB2: case 0xB3: case 0xB4: case 0xB5:
-            case 0xB6: case 0xB7: case 0xB8: case 0xB9: case 0xBA: case 0xBB:
-            case 0xBC: case 0xBD: case 0xBE: case 0xBF:
-              if (first != 0xE0) return false;
-              break;
-            case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
-            case 0x86: case 0x87: case 0x88: case 0x89: case 0x8A: case 0x8B:
-            case 0x8C: case 0x8D: case 0x8E: case 0x8F:
-            case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95:
-            case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A: case 0x9B:
-            case 0x9C: case 0x9D: case 0x9E: case 0x9F:
-              // 0xED excludes the surrogate range
-              if (first == 0xED) return false;
-              break;
-            default:
-              return false;
-          }
-          if (!is_cont(next())) return false;
-          break;
-        case 4:
-          switch (next()) {
-            case 0x90: case 0x91: case 0x92: case 0x93: case 0x94: case 0x95:
-            case 0x96: case 0x97: case 0x98: case 0x99: case 0x9A: case 0x9B:
-            case 0x9C: case 0x9D: case 0x9E: case 0x9F:
-            case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4: case 0xA5:
-            case 0xA6: case 0xA7: case 0xA8: case 0xA9: case 0xAA: case 0xAB:
-            case 0xAC: case 0xAD: case 0xAE: case 0xAF:
-            case 0xB0: case 0xB1: case 0xB2: case 0xB3: case 0xB4: case 0xB5:
-            case 0xB6: case 0xB7: case 0xB8: case 0xB9: case 0xBA: case 0xBB:
-            case 0xBC: case 0xBD: case 0xBE: case 0xBF:
-              if (first != 0xF0) return false;
-              break;
-            case 0x80: case 0x81: case 0x82: case 0x83: case 0x84: case 0x85:
-            case 0x86: case 0x87: case 0x88: case 0x89: case 0x8A: case 0x8B:
-            case 0x8C: case 0x8D: case 0x8E: case 0x8F:
-              if (first != 0xF4) return false;
-              break;
-            default:
-              return false;
-          }
-          if (!is_cont(next())) return false;
-          if (!is_cont(next())) return false;
-          break;
-        default:
-          return false;
-      }
-      index += 1;
-    } else {
-      index += 1;
-    }
-  }
-
-  return true;
-}
 
 // ---- sys/pal/unix: cvt / cvt_r --------------------------------------------
 
@@ -353,7 +250,7 @@ Result<std::string> read_to_string(const Path& p) {
   RTK_TRY_VOID(read_fd_to_end(file.fd(), string));
   // append_to_string validates the whole buffer; an invalid one is
   // io::Error::INVALID_UTF8.
-  if (!is_valid_utf8(string)) {
+  if (!rtk::str::is_valid_utf8(string)) {
     return Err(Error::from_io(
         IoError::new_(IoErrorKind::InvalidData, "stream did not contain valid UTF-8")));
   }

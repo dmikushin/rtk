@@ -284,8 +284,8 @@ class Connection {
   /// `execute_batch(sql)`: semicolon-separated statements.
   virtual rtk::Result<rtk::Unit> execute_batch(std::string_view sql) const;
   /// `query_row(sql, params, f)`: prepare, step once, hand the row to `f`. No
-  /// row is `QueryReturnedNoRows`, a second one is
-  /// `QueryReturnedMoreThanOneRow`, as in rusqlite.
+  /// row is `QueryReturnedNoRows`; extra rows are not read, as in rusqlite's
+  /// `Connection::query_row`, which stops at the first.
   template <typename F>
   rtk::Result<typename detail::ResultValue<std::invoke_result_t<F&, const Row&>>::type> query_row(
       std::string_view sql, const Params& params, F&& f) const;
@@ -407,22 +407,17 @@ class Statement {
     return out;
   }
 
-  /// `query_row(params, f)`: exactly one row (rusqlite's
-  /// `QueryReturnedNoRows` / `QueryReturnedMoreThanOneRow`).
+  /// `query_row(params, f)`: the first row, `QueryReturnedNoRows` when there is
+  /// none. rusqlite's `Statement::query_row` stops there — only `query_one`,
+  /// which rtk never calls, refuses a second row.
   template <typename F>
   rtk::Result<typename detail::ResultValue<std::invoke_result_t<F&, const Row&>>::type> query_row(
       const Params& params, F&& f) {
-    using T = typename detail::ResultValue<std::invoke_result_t<F&, const Row&>>::type;
     RTK_TRY_VOID(bind(params));
     rtk::Result<std::optional<Row>> first = step();
     if (first.is_err()) return rtk::Err(std::move(first).error());
     if (!first.value()) return rtk::Err(no_rows_error());
-    rtk::Result<T> value = f(*first.value());
-    if (value.is_err()) return rtk::Err(std::move(value).error());
-    rtk::Result<std::optional<Row>> extra = step();
-    if (extra.is_err()) return rtk::Err(std::move(extra).error());
-    if (extra.value()) return rtk::Err(more_than_one_row_error());
-    return value;
+    return f(*first.value());
   }
 
   /// `execute(params)`: one statement that must not return rows. The row count
@@ -439,9 +434,8 @@ class Statement {
   rtk::Result<rtk::Unit> bind(const Params& params);
   /// One `sqlite3_step`: None once the statement is done.
   rtk::Result<std::optional<Row>> step();
-  /// `Error::QueryReturnedNoRows` / `Error::QueryReturnedMoreThanOneRow`.
+  /// `Error::QueryReturnedNoRows`.
   static rtk::Error no_rows_error();
-  static rtk::Error more_than_one_row_error();
 
   sqlite3_stmt* stmt_ = nullptr;  // NOLINT
   Connection* conn_ = nullptr;    // NOLINT

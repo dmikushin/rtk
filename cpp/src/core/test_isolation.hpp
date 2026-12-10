@@ -316,34 +316,48 @@ inline constexpr std::array<std::string_view, 2> CONSTRUCTORS = {
 /// The files allowed to resolve a user location or read the environment
 /// themselves: `user_dirs` and `user_env`, which are the redirects, and this
 /// scanner, which carries the patterns as literals.
-inline constexpr std::array<std::string_view, 3> RESOLVERS = {
+///
+/// Rust's list names three files; each C++ counterpart is a header and a
+/// source — the header declares (`env_path(std::string_view name)`, which
+/// names no variable), the source defines — so the pair stands for one Rust
+/// file and both halves are listed.
+inline constexpr std::array<std::string_view, 6> RESOLVERS = {
     "cpp/src/core/user_dirs.cpp",
+    "cpp/src/core/user_dirs.hpp",
     "cpp/src/core/user_env.cpp",
+    "cpp/src/core/user_env.hpp",
     "cpp/src/core/test_isolation.cpp",
+    "cpp/src/core/test_isolation.hpp",
 };
 
-/// A use of the C library's environment or home lookup, or of `$HOME` named as
-/// a literal: `getenv`, `secure_getenv`, `getpwuid`, `getpwuid_r`, `getpwnam`,
-/// `getpwnam_r`, `confstr(_CS_PATH …)`, and the `environ` array — the C++
-/// counterpart of the `dirs`/`home` crates this scan was written against.
-/// Word boundaries keep `user_env::` and names merely ending in `env` out.
+/// A use of the C library's home lookup, or a system path lookup: `getpwuid`,
+/// `getpwuid_r`, `getpwnam`, `getpwnam_r`, and `confstr`, whose `_CS_PATH` is
+/// where a program that has no `PATH` looks — the C++ counterpart of the
+/// `dirs`/`home` crates this scan was written against. Environment reads are
+/// [`ENV_READ`]'s and [`ENV_READ_BY_NAME`]'s, so [`DIRECT_READS`] can exempt
+/// one of those without exempting the file. Word boundaries keep `getpwnam`
+/// out of `getpwname` and the like.
 ///
 /// `static DIRS_USE: LazyLock<Regex>`.
 const rtk::Regex& DIRS_USE();
 
 /// An environment read — `getenv` or `secure_getenv` — up to its opening
-/// parenthesis, capturing a `user_env::` in front of it when the read goes
-/// through the accessor. [`call_text`] takes it on to the closing one.
+/// parenthesis. [`call_text`] takes it on to the closing one.
 ///
-/// `environ` is [`ENV_READ_BY_NAME`]'s: it is an array, not a call, so there
-/// is no argument for `call_text` to take on.
+/// The Rust pattern captured a `user_env::` in front of the call, because the
+/// accessor there was spelled `user_env::var`; C++ has none, and a read
+/// through the accessor is `user_env::var`/`var_os`, which this does not
+/// match, so there is no group to skip on. `environ` is
+/// [`ENV_READ_BY_NAME`]'s: it is an array, not a call, so there is no argument
+/// for `call_text` to take on.
 ///
 /// `static ENV_READ: LazyLock<Regex>`.
 const rtk::Regex& ENV_READ();
 
 /// An environment read named without being called — `environ` indexed or
-/// walked directly, or `getenv` passed as a function pointer — which
-/// [`ENV_READ`] cannot see the argument of.
+/// walked directly, or `getenv` handed on as a value (followed by neither
+/// whitespace, `(`, nor a word character) — which [`ENV_READ`] cannot see the
+/// argument of.
 ///
 /// `static ENV_READ_BY_NAME: LazyLock<Regex>`.
 const rtk::Regex& ENV_READ_BY_NAME();
@@ -377,22 +391,23 @@ std::size_t item_end(std::string_view code);
 /// The environment reads that stay direct, as written, each with its reason.
 /// Each covers one read: a second identical call in the same file is refused.
 ///
-/// The Rust list's three entries map one to one: `utils.rs`'s `var_os("PATH")`
-/// is `std::getenv("PATH")` in `core/utils.cpp`, `env_cmd.rs`'s `vars()` is the
-/// `environ` walk in `cmds/system/env_cmd.cpp`, and scratch's `vars_os()` is
-/// the `environ` walk in this module. Two of those files are not translated
-/// yet; the entries stay, because an exemption that names a file the scan never
-/// reaches shows up as stale and fails the test until its read arrives — which
-/// is the same guarantee the Rust list gives.
-inline constexpr std::array<std::pair<std::string_view, std::string_view>, 3> DIRECT_READS = {{
+/// One of the Rust list's three entries maps directly: `utils.rs`'s
+/// `var_os("PATH")` is `std::getenv("PATH")` in `core/utils.cpp`. The other
+/// two do not:
+///
+///   * `env_cmd.rs`'s `vars()` has no C++ counterpart yet
+///     (`cpp/src/cmds/system/env_cmd.cpp` does not exist). An exemption naming
+///     a file the scan never reaches fails the test as stale, so it is left out
+///     until that file lands and added then.
+///   * scratch's `vars_os()` is the `environ` walk in this module, which is
+///     itself in [`RESOLVERS`] — the whole module is one C++ file where Rust
+///     split it across `mod.rs` (a resolver) and `scratch.rs` (scanned). Its
+///     reads, the `environ` walk and `temp_dir`'s `TMPDIR`, are therefore
+///     outside the scan, as `mod.rs`'s were: it *is* the isolation layer.
+inline constexpr std::array<std::pair<std::string_view, std::string_view>, 1> DIRECT_READS = {{
     // Builds the `PATH` a Windows test hands a child, extending the one it runs
     // under so the child still finds its tools.
     {"cpp/src/core/utils.cpp", R"re(getenv("PATH"))re"},
-    // `rtk env` shows the environment it runs in; that is its output.
-    {"cpp/src/cmds/system/env_cmd.cpp", "environ"},
-    // Reads the developer's values of the variables a child keeps, and finds
-    // the `GIT_` ones a git child would inherit, to clear them.
-    {"cpp/src/core/test_isolation.cpp", "environ"},
 }};
 
 /// The environment variable an accessor call names: a literal names itself.

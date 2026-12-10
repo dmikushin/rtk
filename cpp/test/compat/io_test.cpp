@@ -154,6 +154,8 @@ TEST(Io, StdoutFlushesWhenTheBufferExceedsEightKilobytes) {
 }
 
 TEST(Io, StdoutIsFlushedAtExit) {
+  // The child calls exit(), so it would flush any inherited GoogleTest output.
+  ASSERT_EQ(std::fflush(stdout), 0);
   int fds[2];
   ASSERT_EQ(::pipe(fds), 0);
   pid_t pid = ::fork();

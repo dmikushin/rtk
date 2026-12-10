@@ -618,6 +618,28 @@ inline constexpr int64_t SCHEMA_VERSION = static_cast<int64_t>(SchemaVersion::Ne
 // test-visible: private in Rust
 inline constexpr int64_t number(SchemaVersion self) { return static_cast<int64_t>(self); }
 
+/// `#[derive(Debug)]` on a fieldless enum prints the variant name, which db.hpp's
+/// `debug_version` finds through `requires { debug(v); }` (ADL). Without this a
+/// failed migration step would be named by its number instead of its variant.
+// test-visible: private in Rust
+inline std::string debug(SchemaVersion self) {
+  switch (self) {
+    case SchemaVersion::Initial:
+      return "Initial";
+    case SchemaVersion::EngineTables:
+      return "EngineTables";
+    case SchemaVersion::InitialRecheck:
+      return "InitialRecheck";
+    case SchemaVersion::RecallAccounting:
+      return "RecallAccounting";
+    case SchemaVersion::ParseFailuresProject:
+      return "ParseFailuresProject";
+    case SchemaVersion::Next:
+      return "Next";
+  }
+  return std::to_string(number(self));
+}
+
 }  // namespace detail
 
 /// Ceiling on a row's `input_tokens` for rate-bearing aggregates (the gain

@@ -246,6 +246,20 @@ rtk::Result<rtk::Unit> show_recall_mode();
 /// `show_config()`: prints the config path and the effective configuration.
 rtk::Result<rtk::Unit> show_config();
 
+/// `fn get_config_path() -> Result<PathBuf>` — `<config dir>/config.toml`, or
+/// `./rtk/config.toml` where the platform names no config directory. Private in
+/// Rust; `Config::load`/`save` call it, and the test module reaches it through
+/// `use super::*`.
+// test-visible: private in Rust
+rtk::Result<rtk::PathBuf> get_config_path();
+
+/// `toml::to_string_pretty(&config)` — serde's `Serialize` impl rendered by the
+/// `toml` crate's pretty printer. Written by hand here because toml++ sorts a
+/// table's keys and formats arrays and tables its own way: this walks the
+/// fields in the order the Rust structs declare them, which is the order serde
+/// emits, and reproduces the crate's layout byte for byte.
+std::string pretty_document(const Config& config);
+
 namespace detail {
 
 // `fn apply_recall_mode(content: &str, mode) -> Result<String>` — the single

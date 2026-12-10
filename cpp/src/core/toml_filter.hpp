@@ -365,7 +365,8 @@ std::string apply_filter(const CompiledFilter& filter, std::string_view stdout);
 /// held in a `std::variant`, so the variants keep their Rust spelling. Rust's
 /// derived `Debug` is printed only by the test module's
 /// `panic!("expected Tail, got {:?}", other)`; `PartialEq` is the defaulted
-/// `operator==` below.
+/// `operator==` below. `std::variant`'s `==` compares alternatives, so each
+/// nested struct needs its own defaulted `operator==` for it to compile.
 class Lossiness {
  public:
   struct None {

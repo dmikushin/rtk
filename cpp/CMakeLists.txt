@@ -173,9 +173,27 @@ function(rtk_configure_target target)
   target_compile_options(${target} PRIVATE -Wall -Wextra -Wno-unused-parameter)
 endfunction()
 
+# A restricted (worker) build reuses the compat layer prebuilt in
+# RTK_PREBUILT_DEPS (librtk_compat_test.a, built there once with RTK_TEST) and
+# builds no non-test library: every worker compiling compat twice over was most
+# of the machine's load.
+set(RTK_PREBUILT_COMPAT "")
+if(RTK_ONLY AND RTK_PREBUILT_DEPS AND EXISTS "${RTK_PREBUILT_DEPS}/librtk_compat_test.a")
+  set(RTK_PREBUILT_COMPAT "${RTK_PREBUILT_DEPS}/librtk_compat_test.a")
+  list(FILTER RTK_SOURCES EXCLUDE REGEX "/src/compat/[^/]*\\.cpp$")
+endif()
+
 # The library as the binary uses it.
-add_library(rtk_lib STATIC ${RTK_SOURCES})
-rtk_configure_target(rtk_lib)
+if(NOT RTK_ONLY)
+  add_library(rtk_lib STATIC ${RTK_SOURCES})
+  rtk_configure_target(rtk_lib)
+endif()
+
+# The compat layer alone, test flavour: what RTK_PREBUILT_COMPAT points at.
+file(GLOB RTK_COMPAT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/compat/*.cpp")
+add_library(rtk_compat_test STATIC EXCLUDE_FROM_ALL ${RTK_COMPAT_SOURCES})
+rtk_configure_target(rtk_compat_test)
+target_compile_definitions(rtk_compat_test PUBLIC RTK_TEST=1)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp" AND NOT RTK_ONLY)
   add_executable(rtk "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
@@ -195,7 +213,25 @@ if(RTK_BUILD_TESTS)
   add_library(rtk_lib_test STATIC ${RTK_SOURCES})
   rtk_configure_target(rtk_lib_test)
   target_compile_definitions(rtk_lib_test PUBLIC RTK_TEST=1)
+  if(RTK_PREBUILT_COMPAT)
+    # An imported target that carries the third-party libraries after itself,
+    # so the static link resolves compat's references to fmt, utf8proc, ...
+    add_library(rtk_compat_prebuilt STATIC IMPORTED)
+    set_target_properties(rtk_compat_prebuilt PROPERTIES IMPORTED_LOCATION "${RTK_PREBUILT_COMPAT}"
+      INTERFACE_LINK_LIBRARIES "pcre2-8-static;fmt::fmt;rtk_utf8proc;rtk_sqlite;ZLIB::ZLIB;Threads::Threads")
+    target_link_libraries(rtk_lib_test PUBLIC rtk_compat_prebuilt)
+  endif()
   target_compile_definitions(rtk_lib_test PUBLIC RTK_SOURCE_ROOT="${RTK_ROOT}")
+  # Where this build's rtk binary lands, for core::test_isolation's
+  # `rtk_command()`: cargo hands an integration test `CARGO_BIN_EXE_rtk`, and
+  # the `rtk` target above has no equivalent the test can read. Named whether
+  # or not the target exists — a restricted (RTK_ONLY) build has no binary, and
+  # `rtk_binary_is_built()` then answers false and the spawn tests skip.
+  if(TARGET rtk)
+    target_compile_definitions(rtk_lib_test PUBLIC RTK_BINARY_PATH="$<TARGET_FILE:rtk>")
+  else()
+    target_compile_definitions(rtk_lib_test PUBLIC RTK_BINARY_PATH="${CMAKE_CURRENT_BINARY_DIR}/rtk")
+  endif()
 
   # Test support: fixture.cpp always; the rest of test/support/ (module
   # specific, e.g. arg_tokenizer_frozen.cpp) only in an unrestricted build or
@@ -212,6 +248,7 @@ if(RTK_BUILD_TESTS)
   add_executable(rtk_tests ${RTK_TEST_SOURCES})
   target_link_libraries(rtk_tests PRIVATE rtk_lib_test GTest::gtest_main GTest::gmock)
   target_include_directories(rtk_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+  target_compile_options(rtk_tests PRIVATE -Wall -Wextra -Wno-unused-parameter)
   include(GoogleTest)
   gtest_discover_tests(rtk_tests DISCOVERY_MODE PRE_TEST)
 endif()
