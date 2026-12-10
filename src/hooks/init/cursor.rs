@@ -491,27 +491,6 @@ mod tests {
         assert_eq!(fs::read_to_string(path).unwrap(), original);
     }
 
-    #[cfg(feature = "engine")]
-    #[test]
-    fn test_remove_cursor_hooks_keeps_malformed_json_best_effort() {
-        let temp = TempDir::new().unwrap();
-        let cursor_dir = temp.path().join(CURSOR_DIR);
-        let hook_path = cursor_dir.join(HOOKS_SUBDIR).join(REWRITE_HOOK_FILE);
-        let hooks_json = cursor_dir.join(HOOKS_JSON);
-        fs::create_dir_all(hook_path.parent().unwrap()).unwrap();
-        fs::write(&hook_path, "legacy hook").unwrap();
-        fs::write(&hooks_json, "{").unwrap();
-
-        let removed = remove_cursor_hooks_at(&cursor_dir, InitContext::default()).unwrap();
-
-        assert!(!hook_path.exists());
-        assert_eq!(fs::read_to_string(hooks_json).unwrap(), "{");
-        assert_eq!(
-            removed,
-            vec![format!("Cursor hook: {}", hook_path.display())]
-        );
-    }
-
     #[test]
     fn test_remove_cursor_hooks_still_propagates_read_errors() {
         let temp = TempDir::new().unwrap();

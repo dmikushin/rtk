@@ -307,13 +307,6 @@ impl AttributionRow {
 /// pipeline and subject with it stays unambiguous.
 pub const PIPELINE_SLICE_SEP: char = '\u{1f}';
 
-#[cfg(feature = "engine")]
-/// `"{pipeline}\u{1f}{subject}"` — one attribution row per pipeline per
-/// slice of tool output (shell, read, search, web, ...).
-pub fn pipeline_slice_key(pipeline: &str, subject: &str) -> String {
-    format!("{pipeline}{PIPELINE_SLICE_SEP}{subject}")
-}
-
 /// Split a `pipeline-slice` row name back into (pipeline, subject); `None`
 /// for a name that never came from [`pipeline_slice_key`].
 pub fn split_pipeline_slice(name: &str) -> Option<(&str, &str)> {
@@ -1035,53 +1028,6 @@ impl Tracker {
         .inspect_err(|e| warn_if_missing_table("record", e))?;
 
         self.cleanup_old()?;
-        Ok(())
-    }
-
-    #[cfg(feature = "engine")]
-    /// Memoized classifier answer for `key`, if one was recorded.
-    pub fn classifier_cache_get(&self, key: &str) -> Result<Option<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT answer FROM classifier_cache WHERE key = ?1")?;
-        let mut rows = stmt.query(params![key])?;
-        Ok(match rows.next()? {
-            Some(row) => Some(row.get(0)?),
-            None => None,
-        })
-    }
-
-    #[cfg(feature = "engine")]
-    /// Record a classifier answer; repeated content classifies once.
-    pub fn classifier_cache_put(&self, key: &str, answer: &str) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO classifier_cache (key, answer, ts) VALUES (?1, ?2, ?3)",
-            params![key, answer, Utc::now().to_rfc3339()],
-        )?;
-        Ok(())
-    }
-
-    #[cfg(feature = "engine")]
-    pub fn record_attribution(
-        &self,
-        site: &str,
-        kind: &str,
-        name: &str,
-        tokens_in: usize,
-        tokens_out: usize,
-    ) -> Result<()> {
-        let day = Utc::now().format("%Y-%m-%d").to_string();
-        self.conn
-            .execute(
-                "INSERT INTO engine_attribution (day, site, kind, name, calls, tokens_in, tokens_out)
-                 VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)
-                 ON CONFLICT(day, site, kind, name) DO UPDATE SET
-                   calls = calls + 1,
-                   tokens_in = tokens_in + excluded.tokens_in,
-                   tokens_out = tokens_out + excluded.tokens_out",
-                params![day, site, kind, name, tokens_in as i64, tokens_out as i64],
-            )
-            .inspect_err(|e| warn_if_missing_table("record_attribution", e))?;
         Ok(())
     }
 
@@ -3557,36 +3503,6 @@ mod tests {
     }
 
     // 3. Tracker::record + get_recent — round-trip DB
-    #[cfg(feature = "engine")]
-    #[test]
-    fn test_attribution_upserts_and_aggregates() {
-        let tracker = Tracker::new_in_memory().expect("Failed to create tracker");
-        tracker
-            .record_attribution("hook", "method", "cap", 1000, 300)
-            .expect("first write");
-        tracker
-            .record_attribution("hook", "method", "cap", 500, 100)
-            .expect("upsert");
-        tracker
-            .record_attribution("hook", "rule", "builtin tool_result format=term", 1000, 300)
-            .expect("rule row");
-
-        let methods = tracker.attribution("method", 7).expect("query");
-        assert_eq!(methods.len(), 1);
-        assert_eq!(methods[0].name, "cap");
-        assert_eq!(methods[0].calls, 2);
-        assert_eq!(methods[0].tokens_in, 1500);
-        assert_eq!(methods[0].saved(), 1100);
-
-        let rules = tracker.attribution("rule", 7).expect("query");
-        assert_eq!(rules.len(), 1);
-        assert!(
-            tracker
-                .attribution("recovery", 7)
-                .expect("query")
-                .is_empty()
-        );
-    }
 
     #[test]
     fn test_tracker_record_and_recent() {

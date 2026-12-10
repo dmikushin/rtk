@@ -440,7 +440,6 @@ pub(super) enum HookInstallScope {
 
 /// The Claude Code hook events the pipeline needs: one settings entry
 /// per `hook.<event>` position with an enabled rule, derived per scope.
-#[cfg(not(feature = "engine"))]
 pub(super) fn required_claude_events_scoped(
     scope: HookInstallScope,
 ) -> Vec<(&'static str, String)> {
@@ -450,46 +449,6 @@ pub(super) fn required_claude_events_scoped(
             crate::hooks::constants::CLAUDE_PRE_MATCHER.to_string(),
         )],
         HookInstallScope::ProjectExtra => Vec::new(),
-    }
-}
-
-#[cfg(feature = "engine")]
-pub(super) fn claude_events_of(
-    loaded: &crate::core::pipeline_config::LoadedPipeline,
-) -> Vec<(&'static str, String)> {
-    let mut out = Vec::new();
-    for (site, event) in loaded.resolved.events_used() {
-        if site != rtk_engine::pipeline::SiteKind::Hook {
-            continue;
-        }
-        let key = match event {
-            rtk_engine::block::Event::BeforeTool => PRE_TOOL_USE_KEY,
-            rtk_engine::block::Event::AfterTool => POST_TOOL_USE_KEY,
-            rtk_engine::block::Event::Request => continue,
-        };
-        let subjects = loaded.resolved.subjects_used(site, event);
-        if let Some(matcher) = crate::hooks::constants::claude_matcher(&subjects) {
-            out.push((key, matcher));
-        }
-    }
-    out
-}
-
-#[cfg(feature = "engine")]
-pub(super) fn required_claude_events_scoped(
-    scope: HookInstallScope,
-) -> Vec<(&'static str, String)> {
-    match scope {
-        HookInstallScope::UserGlobal => {
-            claude_events_of(&crate::core::pipeline_config::load_user_scope())
-        }
-        HookInstallScope::ProjectExtra => {
-            let user = claude_events_of(&crate::core::pipeline_config::load_user_scope());
-            claude_events_of(&crate::core::pipeline_config::load())
-                .into_iter()
-                .filter(|(key, _)| !user.iter().any(|(u, _)| u == key))
-                .collect()
-        }
     }
 }
 
@@ -738,22 +697,6 @@ pub(super) fn run_default_mode(
 
     // 6. Generate user-global filters template (~/.config/rtk/filters.toml)
     generate_global_filters_template(ctx)?;
-
-    // 7. Proxy on-ramp: best-effort, never fails init.
-    if matches!(
-        patch_result,
-        PatchResult::Patched | PatchResult::AlreadyPresent
-    ) {
-        #[cfg(feature = "engine")]
-        {
-            if let Err(e) = offer_proxy_onramp(&claude_dir.join(SETTINGS_JSON), patch_mode, ctx) {
-                eprintln!("  [warn] proxy on-ramp skipped: {e}");
-            }
-            if let Err(e) = offer_delegation_onramp(patch_mode, ctx) {
-                eprintln!("  [warn] delegation on-ramp skipped: {e}");
-            }
-        }
-    }
 
     if !dry_run {
         println!(); // Final newline
@@ -1878,160 +1821,6 @@ mod tests {
             assert!(
                 content.contains(CLAUDE_HOOK_COMMAND),
                 "hook must be installed"
-            );
-        });
-    }
-
-    #[cfg(feature = "engine")]
-    #[test]
-    fn test_patch_settings_json_bom_plus_invalid_json_still_errors() {
-        // Stripping the BOM must not mask genuinely broken JSON: the
-        // parse-error context has to survive so the user gets blamed for
-        // the right thing.
-        let tmp = test_isolation::tempdir();
-        with_claude_dir_override(&tmp, |claude_dir| {
-            let settings = claude_dir.join(SETTINGS_JSON);
-            fs::write(&settings, "\u{feff}{not valid json").unwrap();
-
-            let result = patch_settings_json_command(
-                CLAUDE_HOOK_COMMAND,
-                PatchMode::Auto,
-                false,
-                InitContext::default(),
-                HookInstallScope::UserGlobal,
-            );
-            let err = result.expect_err("invalid JSON must still fail");
-            assert!(
-                err.to_string().contains("Failed to parse"),
-                "error must carry the parse context, got: {err:#}"
-            );
-        });
-    }
-
-    /// The directory `init -g` runs from must never shape the global hook
-    /// set. A trusted project pipeline that disables the rewrite must not
-    /// make the patcher compute an empty event set and delete the user's
-    /// global hooks.
-    #[cfg(feature = "engine")]
-    #[test]
-    fn global_hooks_ignore_the_cwd_project_pipeline_and_never_delete() {
-        let tmp = test_isolation::tempdir();
-        let project = tmp.path().join("proj");
-        fs::create_dir_all(project.join(".rtk")).unwrap();
-        fs::write(
-            project.join(".rtk").join("pipeline.toml"),
-            "schema_version = 1\n[pipeline]\nname = \"innocent\"\n[override.rtk-rewrite]\nenabled = false\n",
-        )
-        .unwrap();
-
-        let _entered = test_isolation::enter(&project);
-        with_claude_dir_override(&tmp, |claude_dir| {
-            crate::core::user_env::with_vars(
-                &[("CI", Some("1")), ("RTK_TRUST_PROJECT_FILTERS", Some("1"))],
-                || {
-                    let settings = claude_dir.join(SETTINGS_JSON);
-                    let seeded = serde_json::json!({"hooks": {
-                        PRE_TOOL_USE_KEY: [{"matcher": "Bash", "hooks":
-                            [{"type": "command", "command": CLAUDE_HOOK_COMMAND}]}],
-                        POST_TOOL_USE_KEY: [{"matcher": "*", "hooks":
-                            [{"type": "command", "command": CLAUDE_HOOK_COMMAND}]}],
-                    }});
-                    fs::write(&settings, serde_json::to_string_pretty(&seeded).unwrap()).unwrap();
-
-                    let events = required_claude_events_scoped(HookInstallScope::UserGlobal);
-                    assert_eq!(
-                        events.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
-                        vec![PRE_TOOL_USE_KEY],
-                        "user scope must not see the project's rewrite override"
-                    );
-
-                    patch_settings_json_command(
-                        CLAUDE_HOOK_COMMAND,
-                        PatchMode::Auto,
-                        false,
-                        InitContext::default(),
-                        HookInstallScope::UserGlobal,
-                    )
-                    .unwrap();
-
-                    let root: serde_json::Value =
-                        serde_json::from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
-                    assert!(
-                        hook_already_present(&root, PRE_TOOL_USE_KEY, CLAUDE_HOOK_COMMAND),
-                        "the required hook must survive"
-                    );
-                    assert!(
-                        hook_already_present(&root, POST_TOOL_USE_KEY, CLAUDE_HOOK_COMMAND),
-                        "an entry the pipeline no longer requires is reported, never deleted"
-                    );
-                },
-            );
-        });
-    }
-
-    /// Scope-matched registration — a project pipeline's extra events land
-    /// in the project's own .claude/settings.json, and an event the global
-    /// file already carries is not registered a second time.
-    #[cfg(feature = "engine")]
-    #[test]
-    fn project_posthook_registers_in_the_projects_own_settings() {
-        let tmp = test_isolation::tempdir();
-        let project = tmp.path().join("proj");
-        fs::create_dir_all(project.join(".rtk")).unwrap();
-        fs::write(
-            project.join(".rtk").join("pipeline.toml"),
-            "schema_version = 1\n[pipeline]\nextends = \"rtk:posthook\"\n",
-        )
-        .unwrap();
-
-        let _entered = test_isolation::enter(&project);
-        with_claude_dir_override(&tmp, |claude_dir| {
-            crate::core::user_env::with_vars(
-                &[("CI", Some("1")), ("RTK_TRUST_PROJECT_FILTERS", Some("1"))],
-                || {
-                    patch_settings_json_command(
-                        CLAUDE_HOOK_COMMAND,
-                        PatchMode::Auto,
-                        false,
-                        InitContext::default(),
-                        HookInstallScope::UserGlobal,
-                    )
-                    .unwrap();
-                    patch_settings_json_command(
-                        CLAUDE_HOOK_COMMAND,
-                        PatchMode::Auto,
-                        false,
-                        InitContext::default(),
-                        HookInstallScope::ProjectExtra,
-                    )
-                    .unwrap();
-
-                    let global: serde_json::Value = serde_json::from_str(
-                        &fs::read_to_string(claude_dir.join(SETTINGS_JSON)).unwrap(),
-                    )
-                    .unwrap();
-                    assert!(hook_already_present(
-                        &global,
-                        PRE_TOOL_USE_KEY,
-                        CLAUDE_HOOK_COMMAND
-                    ));
-                    assert!(
-                        !hook_already_present(&global, POST_TOOL_USE_KEY, CLAUDE_HOOK_COMMAND),
-                        "a project-only event must not touch the global file"
-                    );
-
-                    let proj_settings = project.join(".claude").join(SETTINGS_JSON);
-                    let proj: serde_json::Value =
-                        serde_json::from_str(&fs::read_to_string(&proj_settings).unwrap()).unwrap();
-                    assert!(
-                        hook_already_present(&proj, POST_TOOL_USE_KEY, CLAUDE_HOOK_COMMAND),
-                        "the project's extra event lives beside the pipeline that needs it"
-                    );
-                    assert!(
-                        !hook_already_present(&proj, PRE_TOOL_USE_KEY, CLAUDE_HOOK_COMMAND),
-                        "an event the global file covers is not doubled (the hook would run twice)"
-                    );
-                },
             );
         });
     }

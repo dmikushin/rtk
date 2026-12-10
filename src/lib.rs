@@ -2,8 +2,6 @@ mod analytics;
 mod cmds;
 mod core;
 mod discover;
-#[cfg(feature = "example-plugins")]
-mod example_plugins;
 mod hooks;
 mod learn;
 mod llm_proxy;
@@ -66,21 +64,6 @@ pub enum AgentTarget {
     Vibe,
     /// Oh My Pi (OMP)
     Omp,
-}
-
-#[cfg(feature = "engine")]
-pub(crate) fn cli_subcommand_names() -> &'static [String] {
-    static NAMES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-        use clap::CommandFactory;
-        Cli::command()
-            .get_subcommands()
-            .flat_map(|c| {
-                std::iter::once(c.get_name().to_string())
-                    .chain(c.get_all_aliases().map(str::to_string))
-            })
-            .collect()
-    });
-    &NAMES
 }
 
 #[derive(Parser)]
@@ -564,34 +547,6 @@ enum Commands {
 
     /// Show token savings summary and history
     Gain(Box<GainArgs>),
-
-    #[cfg(feature = "engine")]
-    /// Inspect, validate, and test the compression pipeline
-    Pipeline {
-        #[command(subcommand)]
-        command: Box<PipelineCommands>,
-    },
-
-    #[cfg(feature = "engine")]
-    /// List registered compression methods and their contracts
-    Methods {
-        #[command(subcommand)]
-        command: Box<MethodsCommands>,
-    },
-
-    #[cfg(feature = "engine")]
-    /// Author, list, and build your own pipeline methods (Rust plugins)
-    Plugins {
-        #[command(subcommand)]
-        command: PluginsCommands,
-    },
-
-    #[cfg(feature = "engine")]
-    /// List configured delegation tasks and their bindings
-    Tasks {
-        #[command(subcommand)]
-        command: Box<TasksCommands>,
-    },
 
     /// Claude Code economics: spending (ccusage) vs savings (rtk) analysis
     CcEconomics {
@@ -1260,20 +1215,6 @@ enum MethodsCommands {
     List,
 }
 
-#[cfg(feature = "engine")]
-#[derive(Debug, Subcommand)]
-enum PluginsCommands {
-    /// Scaffold a new plugin method crate in ~/.config/rtk/plugins/
-    New {
-        /// Method name (kebab-case), e.g. squeeze-blank
-        name: String,
-    },
-    /// List scaffolded plugin crates and methods linked into this binary
-    List,
-    /// Build a custom rtk with your plugin methods linked in, and install it
-    Build,
-}
-
 #[derive(Debug, Subcommand)]
 enum TasksCommands {
     /// List every configured task with its kind and upstream
@@ -1912,21 +1853,6 @@ fn run_fallback(parse_error: clap::Error) -> Result<i32> {
 
     // Dynamic task subcommands: `rtk bulk-read ...` resolves from
     // the active pipeline before anything falls back to raw execution.
-    #[cfg(feature = "engine")]
-    if !core::pipeline_config::is_reserved_command_name(&args[0])
-        && !core::toml_filter::command_matches_filter(&args.join(" "))
-        && core::task_cmd::resolve_task(&args[0]).is_some()
-    {
-        let code = core::task_cmd::run_task(&args[0], &args[1..])?;
-        return Ok(code);
-    }
-    #[cfg(feature = "engine")]
-    if core::task_cmd::tasks_unavailable() {
-        eprintln!(
-            "rtk: pipeline files failed to load, so task commands are unavailable — `{}` runs as a raw command (see `rtk pipeline status`)",
-            args[0]
-        );
-    }
 
     // `rtk <agent>`: launch a coding agent through the LLM proxy. Only agents
     // whose redirection is verified are in the table, so an agent that is not
@@ -2337,9 +2263,6 @@ pub fn entry() -> i32 {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
-
-    #[cfg(feature = "example-plugins")]
-    example_plugins::register_all();
 
     match run_cli() {
         Ok(code) => code,
@@ -3224,99 +3147,6 @@ fn run_cli() -> Result<i32> {
             )?;
             0
         }
-
-        #[cfg(feature = "engine")]
-        Commands::Pipeline { command } => match *command {
-            PipelineCommands::Show { name } => core::pipeline_cmd::run_show(name.as_deref())?,
-            PipelineCommands::Validate => core::pipeline_cmd::run_validate()?,
-            PipelineCommands::Explain {
-                agent,
-                tool,
-                file,
-                ranged,
-                format,
-                command,
-                last,
-            } => {
-                if last {
-                    core::pipeline_cmd::run_explain_last()?
-                } else {
-                    let tool = tool.unwrap_or_else(|| {
-                        if file.is_some() {
-                            "Read".to_string()
-                        } else {
-                            "Bash".to_string()
-                        }
-                    });
-                    core::pipeline_cmd::run_explain(
-                        &agent,
-                        &tool,
-                        format.as_deref(),
-                        command.as_deref(),
-                        file.as_deref(),
-                        !ranged,
-                    )?
-                }
-            }
-            PipelineCommands::Test => core::pipeline_cmd::run_test()?,
-            PipelineCommands::Bench { file } => core::pipeline_cmd::run_bench(&file)?,
-            PipelineCommands::Status => core::pipeline_cmd::run_status()?,
-            PipelineCommands::Share {
-                action: Some(ShareCommands::Publish { name, force }),
-                ..
-            } => core::pipeline_remote::run_publish(name.as_deref(), force)?,
-            PipelineCommands::Share {
-                action: None,
-                name,
-                md,
-                gist,
-                force,
-            } => core::pipeline_cmd::run_share(name.as_deref(), md, gist, force)?,
-            PipelineCommands::Add {
-                source,
-                name,
-                force,
-                shadow,
-            } => core::pipeline_cmd::run_add(&source, name.as_deref(), force, shadow)?,
-            PipelineCommands::Promote {
-                name,
-                discard,
-                force,
-            } => core::pipeline_cmd::run_promote(&name, discard, force)?,
-            PipelineCommands::Search { query } => {
-                core::pipeline_remote::run_search(query.as_deref())?
-            }
-            PipelineCommands::Eval { name, start, stop } => {
-                core::pipeline_cmd::run_eval(&name, start, stop)?
-            }
-            PipelineCommands::Log { action } => match action {
-                PipelineLogCommands::On => core::pipeline_cmd::run_log_toggle(true)?,
-                PipelineLogCommands::Off => core::pipeline_cmd::run_log_toggle(false)?,
-                PipelineLogCommands::Tail { limit } => {
-                    core::pipeline_cmd::run_log_show(limit, None)?
-                }
-                PipelineLogCommands::Show { rule, limit } => {
-                    core::pipeline_cmd::run_log_show(limit, rule.as_deref())?
-                }
-            },
-        },
-
-        #[cfg(feature = "engine")]
-        Commands::Tasks { command } => match *command {
-            TasksCommands::List => core::task_cmd::run_tasks_list()?,
-        },
-
-        #[cfg(feature = "engine")]
-        Commands::Plugins { command } => match command {
-            PluginsCommands::New { name } => core::plugins_cmd::run_new(&name)?,
-            PluginsCommands::List => core::plugins_cmd::run_list()?,
-            PluginsCommands::Build => core::plugins_cmd::run_build()?,
-        },
-
-        #[cfg(feature = "engine")]
-        Commands::Methods { command } => match *command {
-            MethodsCommands::List => core::pipeline_cmd::run_methods_list()?,
-        },
 
         Commands::CcEconomics {
             daily,

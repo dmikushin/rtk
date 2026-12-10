@@ -432,56 +432,6 @@ mod unix {
         }
     }
 
-    /// The pipeline's `Swap` gate asks the shared decision whether RTK would
-    /// touch the command at all, and uses the answer as a yes/no on the
-    /// pipeline's *own* replacement command. A wrap must never be that answer:
-    /// the gate would then swap a script it otherwise defers into `sh -c`.
-    #[cfg(feature = "engine")]
-    #[test]
-    fn the_pipeline_swap_gate_never_sees_a_wrap() {
-        if which::which("fish").is_err() {
-            return;
-        }
-        const RULE: &str = r#"[upstream.haiku]
-provider = "anthropic"
-model = "claude-haiku-4-5"
-
-[task.check-build]
-kind = "digest"
-upstream = "haiku"
-
-[[hook.before_tool.shell]]
-name = "swap-git"
-when = { command_matches = "git status" }
-action = "route"
-task = "check-build"
-mode = "swap"
-"#;
-        // dirs::config_dir() resolves differently per platform; cover both.
-        let home = home_with(&[
-            ("rtk/pipeline.toml", RULE),
-            ("Library/Application Support/rtk/pipeline.toml", RULE),
-        ]);
-
-        // The control: a plain command the rule matches is swapped, so the
-        // rule is live and the gate is the thing being exercised.
-        let swapped = hook_stdin("claude", &claude_payload("git status"), &home);
-        assert!(
-            String::from_utf8_lossy(&swapped.stdout).contains("rtk check-build"),
-            "control: the swap rule must fire: {}",
-            String::from_utf8_lossy(&swapped.stdout)
-        );
-
-        // A fish chain the same rule matches is not swapped into `sh -c`.
-        let output = hook_stdin("claude", &claude_payload(FISH_CHAIN), &home);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            !stdout.contains("rtk check-build"),
-            "a fish script must not be swapped: {stdout}"
-        );
-        assert!(wrapped(&output), "{stdout}");
-    }
-
     /// `rtk hook check` for a delegate agrees with `rtk rewrite`, which is the
     /// path that actually runs for it.
     #[test]

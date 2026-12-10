@@ -14,13 +14,7 @@ pub mod init;
 pub mod integrity;
 pub mod permissions;
 pub mod permissions_opencode;
-#[deny(clippy::print_stdout, clippy::print_stderr)]
-#[cfg(feature = "engine")]
-pub mod posthook;
 pub mod rewrite_cmd;
-#[deny(clippy::print_stdout, clippy::print_stderr)]
-#[cfg(feature = "engine")]
-pub mod session_start;
 pub mod trust;
 pub mod verify_cmd;
 
@@ -81,19 +75,6 @@ pub fn is_legacy_rewrite_hook(command: &str) -> bool {
 
     let filename = word.rsplit(['/', '\\']).next().unwrap_or(word);
     filename == constants::REWRITE_HOOK_FILE
-}
-
-#[cfg(feature = "engine")]
-static HOOK_AGENT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-
-#[cfg(feature = "engine")]
-pub(crate) fn set_hook_agent(agent: &str) {
-    let _ = HOOK_AGENT.set(Some(agent.to_string()));
-}
-
-#[cfg(feature = "engine")]
-pub(crate) fn hook_agent() -> Option<String> {
-    HOOK_AGENT.get().cloned().flatten()
 }
 
 #[cfg(test)]

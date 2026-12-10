@@ -7,7 +7,6 @@
 //! Opt-in only (`--watch`), so this never touches the plain-text default
 //! view or the <10ms startup budget the rest of `rtk` is held to.
 
-use crate::analytics::gain::share_cta_available;
 use crate::core::tracking::{GainSummary as TrackerSummary, Tracker};
 use crate::core::utils::format_tokens;
 use crate::llm_proxy::{self, ProxyGainSummary};
@@ -88,7 +87,6 @@ fn draw(f: &mut Frame, state: &State) {
         .constraints([
             Constraint::Length(3),
             Constraint::Length(9),
-            Constraint::Length(if share_cta_available() { 3 } else { 0 }),
             Constraint::Length(11),
             Constraint::Min(5),
             Constraint::Length(1),
@@ -97,44 +95,14 @@ fn draw(f: &mut Frame, state: &State) {
 
     draw_header(f, chunks[0], state);
     draw_kpi_panels(f, chunks[1], state);
-    if share_cta_available() {
-        draw_share_cta(f, chunks[2]);
-    }
     draw_context_panel(
         f,
-        chunks[3],
+        chunks[2],
         state.tracker_summary.as_ref(),
         state.proxy_summary.as_ref(),
     );
-    draw_table(f, chunks[4], state);
-    draw_footer(f, chunks[5]);
-}
-
-/// A bordered panel right under the savings panels, in the same visual
-/// language — the numbers above it are the thing worth sharing, so the
-/// command to share them lives next to them.
-fn draw_share_cta(f: &mut Frame, area: Rect) {
-    let block = accent_block("Share it", Color::Green);
-    let line = Line::from(vec![
-        Span::styled("▶ share these numbers: ", Style::default().fg(Color::Green)),
-        Span::styled(
-            "rtk pipeline share",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            "   ·   publish them: ",
-            Style::default().fg(Color::DarkGray),
-        ),
-        Span::styled(
-            "rtk pipeline share publish",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    f.render_widget(Paragraph::new(line).block(block), area);
+    draw_table(f, chunks[3], state);
+    draw_footer(f, chunks[4]);
 }
 
 /// Accent colors, one per data source, reused across its panel's border,

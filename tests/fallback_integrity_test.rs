@@ -139,31 +139,3 @@ fn fallback_checks_integrity_before_agent_dispatch() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("hook integrity check FAILED"));
     assert!(!dir.path().join("called").exists());
 }
-
-#[test]
-#[cfg(feature = "engine")]
-fn fallback_checks_integrity_before_task_dispatch() {
-    for state in ["verified", "tampered"] {
-        let dir = sandbox(state);
-        std::fs::create_dir(dir.path().join("config")).expect("write isolated fixture");
-        std::fs::write(
-            dir.path().join("config/pipeline.toml"),
-            "[task.bulk-sum]\nkind = \"digest\"\n",
-        )
-        .expect("write isolated fixture");
-        std::fs::write(dir.path().join("f.txt"), "fixture input").expect("write isolated fixture");
-        let out = run(dir.path(), &["bulk-sum", "f.txt"]);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(1), "{state}: {stderr}");
-        assert_eq!(
-            stderr.contains("hook integrity check FAILED"),
-            state == "tampered",
-            "{stderr}"
-        );
-        assert_eq!(
-            stderr.contains("has no upstream"),
-            state == "verified",
-            "{stderr}"
-        );
-    }
-}

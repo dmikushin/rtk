@@ -105,12 +105,6 @@ fn attribution_json(
         let mut per_layer: std::collections::BTreeMap<&'static str, (i64, i64)> =
             std::collections::BTreeMap::new();
         for row in tracker.attribution_site("hook", "method", days)? {
-            #[cfg(feature = "engine")]
-            let layer = rtk_engine::registry::info_of(&row.name)
-                .and_then(|info| info.saves_on.first().copied())
-                .map(|l| l.as_str())
-                .unwrap_or("tool_result");
-            #[cfg(not(feature = "engine"))]
             let layer = "tool_result";
             let slot = per_layer.entry(layer).or_default();
             slot.0 += row.calls;
@@ -238,12 +232,6 @@ pub fn run_attribution(
         let mut per_layer: std::collections::BTreeMap<&'static str, (i64, i64)> =
             std::collections::BTreeMap::new();
         for row in tracker.attribution_site("hook", "method", DAYS)? {
-            #[cfg(feature = "engine")]
-            let layer = rtk_engine::registry::info_of(&row.name)
-                .and_then(|info| info.saves_on.first().copied())
-                .map(|l| l.as_str())
-                .unwrap_or("tool_result");
-            #[cfg(not(feature = "engine"))]
             let layer = "tool_result";
             let slot = per_layer.entry(layer).or_default();
             slot.0 += row.calls;
@@ -251,18 +239,7 @@ pub fn run_attribution(
         }
         if let Some(proxy) = crate::llm_proxy::read_gain_summary() {
             for (name, saved) in proxy.savings_by_method() {
-                #[cfg(not(feature = "engine"))]
                 let _ = name;
-                #[cfg(feature = "engine")]
-                let layer = rtk_engine::registry::info_of(name)
-                    .and_then(|info| info.saves_on.first().copied())
-                    .map(|l| l.as_str())
-                    .unwrap_or(if name == crate::llm_proxy::RULES_METHOD {
-                        "tool_result"
-                    } else {
-                        "history"
-                    });
-                #[cfg(not(feature = "engine"))]
                 let layer = "history";
                 let slot = per_layer.entry(layer).or_default();
                 slot.1 += saved.max(0);
@@ -795,8 +772,6 @@ pub fn run(
             println!("LLM proxy: {}", crate::llm_proxy::no_data_hint());
         }
         println!();
-        #[cfg(feature = "engine")]
-        print_efficiency_ledger(&tracker, crate::llm_proxy::read_gain_summary().as_ref());
         return Ok(());
     }
 
@@ -842,16 +817,6 @@ pub fn run(
             print_kpi(
                 "Hook needed",
                 format!("{gap} — run `rtk init -g` so those pipeline rules fire"),
-            );
-        }
-        // The CTA sits with the numbers it is about, not in a footer nobody
-        // scrolls to.
-        if share_cta_available() && std::io::stdout().is_terminal() {
-            println!(
-                "{} {}   {}",
-                "▶ share these numbers:".green(),
-                "rtk pipeline share".green().bold(),
-                "(publish: rtk pipeline share publish)".dimmed()
             );
         }
         println!();
@@ -990,9 +955,6 @@ pub fn run(
             println!();
         }
 
-        #[cfg(feature = "engine")]
-        print_efficiency_ledger(&tracker, proxy_summary.as_ref());
-
         // Lightweight RTK_DISABLED bypass check (best-effort, silent on failure)
         if let Some(warning) = check_rtk_disabled_bypass() {
             eprintln!("{}", warning.yellow());
@@ -1009,33 +971,6 @@ pub fn run(
                 .yellow()
             );
             eprintln!();
-        }
-
-        if let Some(status) = crate::core::pipeline_config::read_status() {
-            let fell_back = status
-                .get("fell_back")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let issues = status
-                .get("diagnostics")
-                .and_then(|d| d.as_array())
-                .map(|d| d.len())
-                .unwrap_or(0);
-            if fell_back || issues > 0 {
-                let detail = if fell_back {
-                    "using the built-in default"
-                } else {
-                    "loaded with warnings"
-                };
-                eprintln!(
-                    "{}",
-                    format!(
-                        "[rtk] pipeline.toml: {issues} issue(s), {detail} — run `rtk verify` or fix the file"
-                    )
-                    .yellow()
-                );
-                eprintln!();
-            }
         }
 
         if !summary.by_command.is_empty() {
@@ -1240,144 +1175,6 @@ fn print_oversized_excluded(count: usize) {
             format!("{count} oversized outputs (input past the ~30k-char agent cap)"),
         );
     }
-}
-
-#[cfg(feature = "engine")]
-fn print_efficiency_ledger(tracker: &Tracker, proxy: Option<&crate::llm_proxy::ProxyGainSummary>) {
-    const WINDOW_DAYS: u32 = 30;
-    let sum = |kind: &str| -> (i64, i64, i64) {
-        tracker
-            .attribution_site("hook", kind, WINDOW_DAYS)
-            .unwrap_or_default()
-            .iter()
-            .fold((0, 0, 0), |(c, i, o), r| {
-                (c + r.calls, i + r.tokens_in, o + r.tokens_out)
-            })
-    };
-    let (_, comp_in, comp_out) = sum("pipeline");
-    let (_, _, llm_spent) = sum("llm-spend");
-    let (recalls, _, _) = sum("recovery");
-    let (shadow_calls, shadow_in, shadow_out) = {
-        let rows = tracker
-            .attribution_site("shadow", "pipeline", WINDOW_DAYS)
-            .unwrap_or_default();
-        rows.iter().fold((0, 0, 0), |(c, i, o), r| {
-            (c + r.calls, i + r.tokens_in, o + r.tokens_out)
-        })
-    };
-    let directive_tokens: usize = {
-        let loaded = crate::core::pipeline_config::load();
-        loaded
-            .resolved
-            .directives
-            .iter()
-            .filter(|d| d.def.enabled)
-            .filter_map(crate::core::pipeline_config::directive_text)
-            .map(|text| crate::core::tracking::estimate_tokens(&text))
-            .sum()
-    };
-    let proxy_costs = proxy
-        .filter(|p| p.cost_without_usd > 0.0)
-        .map(|p| (p.cost_actual_usd, p.cost_without_usd));
-
-    let has_hook_data = comp_in > 0 || llm_spent > 0 || recalls > 0;
-    if !has_hook_data && proxy_costs.is_none() && shadow_calls == 0 {
-        return;
-    }
-
-    println!(
-        "{}",
-        styled(
-            &format!("Pipeline efficiency — last {WINDOW_DAYS} days · vs raw, same trajectory"),
-            true
-        )
-    );
-    println!("{}", "─".repeat(60));
-    let mut notes: Vec<&str> = Vec::new();
-    if comp_in > 0 {
-        let pct = (comp_in - comp_out).max(0) as f64 / comp_in as f64 * 100.0;
-        print_kpi(
-            "Filter+compress",
-            format!(
-                "{} → {} tokens ({pct:.0}% removed)   est.",
-                format_tokens(comp_in.max(0) as usize),
-                format_tokens(comp_out.max(0) as usize),
-            ),
-        );
-        notes.push("tokens est. ≈ bytes/4 — ratios reliable, absolutes approximate");
-    }
-    if llm_spent > 0 {
-        print_kpi(
-            "LLM-spend",
-            format!(
-                "−{} tokens (classifier/digest calls)   measured",
-                format_tokens(llm_spent as usize)
-            ),
-        );
-    }
-    if recalls > 0 {
-        print_kpi(
-            "Recalled",
-            format!("{recalls} compressed outputs pulled back in full"),
-        );
-    }
-    if directive_tokens > 0 {
-        print_kpi(
-            "Directives",
-            format!(
-                "+{} tokens standing, every turn   est.",
-                format_tokens(directive_tokens)
-            ),
-        );
-    }
-    match proxy_costs {
-        Some((actual, without)) => {
-            let pct = if without > 0.0 {
-                (without - actual) / without * 100.0
-            } else {
-                0.0
-            };
-            print_kpi(
-                "Bill (proxy)",
-                format!("${actual:.2} actual vs ~${without:.2} without pipeline (−{pct:.0}%)"),
-            );
-            if let Some(p) = proxy
-                && p.routed_requests > 0
-            {
-                let mut line = format!(
-                    "{} requests ({} tokens in) to a cheaper model",
-                    p.routed_requests,
-                    format_tokens(p.routed_tokens_in.max(0) as usize),
-                );
-                if p.routed_saved_usd > 0.0 {
-                    line.push_str(&format!(
-                        " — {} saved est.",
-                        crate::llm_proxy::approx_usd(p.routed_saved_usd)
-                    ));
-                }
-                print_kpi("Routed", line);
-            }
-            notes.push(
-                "'without' is priced from your models.toml prices; its cache behaviour is modeled",
-            );
-        }
-        None => notes.push("no proxy cost data — size estimates only, not your bill"),
-    }
-    if shadow_calls > 0 {
-        let pct = if shadow_in > 0 {
-            (shadow_in - shadow_out).max(0) as f64 / shadow_in as f64 * 100.0
-        } else {
-            0.0
-        };
-        print_kpi(
-            "Shadow rules",
-            format!("would remove {pct:.0}% across {shadow_calls} outputs (changed nothing)"),
-        );
-    }
-    for note in notes {
-        println!("  ~ {note}");
-    }
-    println!();
 }
 
 // ── Display helpers (TTY-aware) ── // added: entire section
@@ -2034,10 +1831,6 @@ fn watch_dispatch(watch: bool, auto_watch: bool, stdout_is_tty: bool) -> WatchDi
     }
 }
 
-pub(crate) fn share_cta_available() -> bool {
-    cfg!(feature = "engine")
-}
-
 const PRO_HINT_MIN_DAYS: i64 = 7;
 const PRO_HINT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 const PRO_HINT_MARKER: &str = "pro-hint-shown";
@@ -2120,57 +1913,6 @@ mod tests {
     fn pro_hint_respects_config_and_env() {
         assert!(!pro_hint_due(false, false, 30, None));
         assert!(!pro_hint_due(true, true, 30, None));
-    }
-
-    #[test]
-    fn share_cta_only_when_pipeline_command_exists() {
-        use clap::CommandFactory;
-        let has_pipeline = crate::Cli::command().find_subcommand("pipeline").is_some();
-        assert_eq!(share_cta_available(), has_pipeline);
-    }
-
-    #[cfg(feature = "engine")]
-    #[test]
-    fn hook_slices_split_per_subject_and_ignore_other_pipelines() {
-        let tracker = Tracker::new_in_memory().expect("tracker");
-        let key = |p: &str, s: &str| crate::core::tracking::pipeline_slice_key(p, s);
-        tracker
-            .record_attribution(
-                "hook",
-                "pipeline-slice",
-                &key("my-pipe", "shell"),
-                1000,
-                400,
-            )
-            .expect("record");
-        tracker
-            .record_attribution("hook", "pipeline-slice", &key("my-pipe", "shell"), 500, 200)
-            .expect("record");
-        tracker
-            .record_attribution("hook", "pipeline-slice", &key("my-pipe", "read"), 300, 250)
-            .expect("record");
-        tracker
-            .record_attribution("hook", "pipeline-slice", &key("other", "shell"), 900, 100)
-            .expect("record");
-
-        let slices = hook_slices_for(&tracker, "my-pipe", 7).expect("slices");
-        assert_eq!(slices.len(), 2);
-        assert_eq!(slices[0], ("shell output (bash)".to_string(), 2, 1500, 900));
-        assert_eq!(slices[1], ("file reads".to_string(), 1, 300, 50));
-    }
-
-    #[cfg(feature = "engine")]
-    #[test]
-    fn slice_key_survives_a_round_trip() {
-        let key = crate::core::tracking::pipeline_slice_key("shared-ccr", "web");
-        assert_eq!(
-            crate::core::tracking::split_pipeline_slice(&key),
-            Some(("shared-ccr", "web"))
-        );
-        assert_eq!(
-            crate::core::tracking::split_pipeline_slice("plain-name"),
-            None
-        );
     }
 
     #[test]

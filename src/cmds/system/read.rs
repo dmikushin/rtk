@@ -21,18 +21,6 @@ pub fn run(
 ) -> Result<()> {
     let timer = tracking::TimedExecution::start();
 
-    // The one core touch: `rtk read` evaluates the pipeline's
-    // `hook.before_tool.read` rules before printing. A deny/route rule prints
-    // its message instead of the file — covering `cat big.java` too, since
-    // the rewrite turns it into `rtk read big.java`.
-    let whole_file = max_lines.is_none() && head_lines.is_none() && tail_lines.is_none();
-    if let Some(decision) = crate::core::pipeline_config::before_read_decision(file, whole_file) {
-        println!("{}", decision.message);
-        use std::io::Write;
-        let _ = std::io::stdout().flush();
-        std::process::exit(1);
-    }
-
     if verbose > 0 {
         eprintln!("Reading: {} (filter: {})", file.display(), level);
     }

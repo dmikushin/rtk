@@ -49,29 +49,6 @@ fn with_global_timeout<B>(request: RequestBuilder<B>, timeout: Duration) -> Requ
         .build()
 }
 
-/// GET of a pipeline source, abandoned if the connection takes longer than
-/// [`CONNECT_TIMEOUT`]; a slow body is left to finish.
-#[cfg(feature = "engine")]
-pub fn get(url: &str) -> anyhow::Result<ureq::http::Response<ureq::Body>> {
-    use anyhow::Context;
-    // nosemgrep: ureq-outside-telemetry -- inbound GET of a pipeline source the user named (a URL, or the GitHub API for a repository)
-    let request = ureq::get(url);
-    connect_timeout(request, CONNECT_TIMEOUT)
-        .call()
-        .with_context(|| format!("GET {url}"))
-}
-
-/// Abandons the request if the connection takes longer than `timeout` (ureq's
-/// `timeout_connect`); a slow body is left to finish.
-#[cfg(feature = "engine")]
-fn connect_timeout<B>(request: RequestBuilder<B>, timeout: Duration) -> RequestBuilder<B> {
-    skip_proxy_if_local(request.config().timeout_connect(Some(timeout)).build())
-}
-
-/// The largest body RTK reads, once decompressed.
-#[cfg(feature = "engine")]
-pub const MAX_BODY: u64 = 10 * 1024 * 1024;
-
 /// The body as text, at most `limit` bytes once decompressed, whatever its content
 /// type: invalid UTF-8 becomes U+FFFD. ureq's own limit counts the bytes on the
 /// wire, so a small gzip body could inflate far past it; and its `read_to_string`
@@ -95,16 +72,6 @@ pub fn read_text_lossy(
     }
     Ok(String::from_utf8(bytes)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
-}
-
-/// The body parsed as JSON, read through [`read_text_lossy`] with [`MAX_BODY`].
-#[cfg(feature = "engine")]
-pub fn read_json(
-    response: &mut ureq::http::Response<ureq::Body>,
-) -> anyhow::Result<serde_json::Value> {
-    use anyhow::Context;
-    let text = read_text_lossy(response, MAX_BODY)?;
-    serde_json::from_str(&text).context("body is not JSON")
 }
 
 /// Never goes through a proxy.
@@ -287,14 +254,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "engine")]
-    fn connect_timeout_skips_the_proxy_for_loopback() {
-        assert_reaches_server_past_the_proxy("127.0.0.1", |r| {
-            connect_timeout(r, Duration::from_secs(5))
-        });
-    }
-
-    #[test]
     fn direct_skips_the_proxy() {
         assert_reaches_server_past_the_proxy("127.0.0.1", direct);
     }
@@ -304,21 +263,6 @@ mod tests {
     fn direct_skips_the_proxy_for_a_host_that_is_not_loopback() {
         assert!(!local(&format!("http://{NOT_LOOPBACK_LOOKING}/")));
         assert_reaches_server_past_the_proxy(NOT_LOOPBACK_LOOKING, direct);
-    }
-
-    #[test]
-    #[cfg(feature = "engine")]
-    fn text_is_decoded_lossily_whatever_the_content_type() {
-        // Latin-1 "café" served as JSON: the lone 0xE9 byte is not UTF-8.
-        let (port, server) = serve_once(b"caf\xe9".as_slice());
-        // nosemgrep: ureq-outside-telemetry -- test request to a local stand-in server
-        let request = ureq::get(&format!("http://127.0.0.1:{port}/p.toml"));
-        let mut response = direct(request).call().expect("call");
-        server.join().expect("server");
-        assert_eq!(
-            read_text_lossy(&mut response, MAX_BODY).expect("body"),
-            "caf\u{fffd}"
-        );
     }
 
     /// The response a one-shot server gives with `headers` and `body`.
@@ -350,27 +294,6 @@ mod tests {
         let mut response = fetch(headers, gzip);
         let read = read_text_lossy(&mut response, 4096).expect("exactly at the limit");
         assert_eq!(read.len(), 4096);
-    }
-
-    #[test]
-    #[cfg(feature = "engine")]
-    fn get_reaches_loopback_despite_a_proxy() {
-        let (port, server) = serve_once("ok");
-        let proxy = format!("http://127.0.0.1:{}", refused_port());
-        let result = temp_env::with_vars(
-            [
-                ("ALL_PROXY", Some(proxy.as_str())),
-                ("NO_PROXY", None),
-                ("no_proxy", None),
-            ],
-            || get(&format!("http://127.0.0.1:{port}/p.toml")),
-        );
-        let mut response = result.expect("direct connection");
-        server.join().expect("server");
-        assert_eq!(
-            read_text_lossy(&mut response, MAX_BODY).expect("body"),
-            "ok"
-        );
     }
 
     #[test]

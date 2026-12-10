@@ -422,31 +422,6 @@ pub struct ProxyPipelineRow {
     pub cache_created: i64,
 }
 
-#[cfg(feature = "engine")]
-/// The single daemon summary as a one-row pipeline list, for a project
-/// pipeline whose name the proxy never stamps (the daemon runs the user-scope
-/// pipeline). Named for the daemon's own pipeline so the card labels it
-/// honestly rather than claiming the project pipeline's name.
-pub fn read_gain_summary_as_pipeline() -> Option<ProxyPipelineRow> {
-    let s = read_gain_summary()?;
-    if s.total_requests == 0 {
-        return None;
-    }
-    Some(ProxyPipelineRow {
-        name: "llm proxy (daemon)".to_string(),
-        requests: s.total_requests,
-        tokens_in: s.tokens_in,
-        tokens_saved: s.tokens_saved,
-        saved_ccr: s.saved_ccr,
-        saved_normalize: s.saved_normalize,
-        saved_ingest_filter: s.saved_ingest_filter,
-        saved_pixel_compress: s.saved_pixel_compress,
-        saved_rules: s.saved_rules,
-        cache_read: s.cache_read,
-        cache_created: s.cache_created,
-    })
-}
-
 impl ProxyPipelineRow {
     /// Per-method breakdown of this pipeline's `tokens_saved`, display
     /// order, zero methods dropped — same contract as
@@ -541,13 +516,6 @@ fn binary_candidates() -> Vec<PathBuf> {
     out
 }
 
-/// Whether the daemon binary is installed where `rtk llm-proxy start` looks
-/// for it (next to `rtk`, or on PATH).
-#[cfg(feature = "engine")]
-pub fn binary_available() -> bool {
-    binary_candidates().iter().any(|p| p.is_file())
-}
-
 /// Locate the daemon binary, or explain how to get one.
 fn locate_binary() -> Result<PathBuf> {
     let candidates = binary_candidates();
@@ -570,15 +538,6 @@ fn locate_binary() -> Result<PathBuf> {
 
 fn health_check(bind: &str) -> bool {
     health_check_with_timeout(bind, Duration::from_millis(400))
-}
-
-/// Health check an arbitrary loopback address: GET /health and verify the
-/// response identifies as rtk-proxy. Public so other hook sites (e.g.
-/// SessionStart) confirm it is *our* daemon rather than any server that
-/// happens to answer TCP on the port.
-#[cfg(feature = "engine")]
-pub fn is_rtk_proxy_at(addr: &str, timeout: Duration) -> bool {
-    health_check_with_timeout(addr, timeout)
 }
 
 /// The daemon's `/health` reply is a few hundred bytes of JSON.
