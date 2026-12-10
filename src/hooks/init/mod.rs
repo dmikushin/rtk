@@ -441,7 +441,6 @@ pub fn run(
     }
 
     if !dry_run {
-        prompt_telemetry_consent()?;
         // Best-effort: unconditionally re-run tracking-DB schema migrations during
         // install/upgrade (bypassing the `user_version` gate `Tracker::new()` uses
         // on its hot path). This both pre-warms the schema so the first PreToolUse
@@ -942,76 +941,6 @@ fn project_scope_footer_lines(
 /// Prompt user for consent to patch settings.json.
 pub(super) fn prompt_user_consent(settings_path: &Path) -> Result<bool> {
     prompt_user_confirmation(&format!("Patch existing {}?", settings_path.display()))
-}
-
-pub fn save_telemetry_consent(accepted: bool) -> Result<()> {
-    let mut config = crate::core::config::Config::load().unwrap_or_default();
-    config.telemetry.consent_given = Some(accepted);
-    config.telemetry.enabled = accepted;
-    config.telemetry.consent_date = Some(chrono::Utc::now().to_rfc3339());
-    config
-        .save()
-        .context("Failed to save telemetry consent to config.toml")
-}
-
-fn prompt_telemetry_consent() -> Result<()> {
-    use std::io::{self, BufRead, IsTerminal};
-
-    let config = crate::core::config::Config::load().unwrap_or_default();
-    match config.telemetry.consent_given {
-        Some(true) => return Ok(()),
-        Some(false) => return Ok(()),
-        None => {}
-    }
-
-    // Explicit opt-out must short-circuit before the TTY heuristic: some
-    // non-interactive environments (devcontainer `postCreateCommand`, certain
-    // CI agents) hand rtk a pseudo-TTY, so `is_terminal()` returns true even
-    // though no human is available to answer — the prompt then hangs forever.
-    // Setting `RTK_TELEMETRY_DISABLED=1` is the documented workaround, so the
-    // init prompt has to honour it too, not only `telemetry::maybe_ping`.
-    if crate::core::telemetry_cmd::telemetry_disabled_by_env() {
-        return Ok(());
-    }
-
-    if !io::stdin().is_terminal() {
-        return Ok(());
-    }
-
-    eprintln!();
-    eprintln!("--- Telemetry ---");
-    eprintln!("RTK collects anonymous usage metrics once per day to improve filters.");
-    eprintln!();
-    eprintln!("  What:    command names (not arguments), token savings, OS, version");
-    eprintln!("  Why:     prioritize filter development for the most-used commands");
-    eprintln!("  Who:     RTK AI Labs, contact@rtk-ai.app");
-    eprintln!("  Rights:  disable anytime with `rtk telemetry disable`,");
-    eprintln!("           request erasure with `rtk telemetry forget`");
-    eprintln!("  Details: https://github.com/rtk-ai/rtk/blob/master/docs/TELEMETRY.md");
-    eprintln!();
-    eprint!("Enable anonymous telemetry? [y/N] ");
-
-    let stdin = io::stdin();
-    let mut line = String::new();
-    stdin
-        .lock()
-        .read_line(&mut line)
-        .context("Failed to read user input")?;
-
-    let accepted = {
-        let response = line.trim().to_lowercase();
-        response == "y" || response == "yes"
-    };
-
-    save_telemetry_consent(accepted)?;
-
-    if accepted {
-        eprintln!("  Telemetry enabled. Disable anytime: rtk telemetry disable");
-    } else {
-        eprintln!("  Telemetry disabled.");
-    }
-
-    Ok(())
 }
 
 pub(super) fn print_manual_instructions(hook_command: &str, include_opencode: bool) {

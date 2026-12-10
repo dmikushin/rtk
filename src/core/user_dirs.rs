@@ -23,7 +23,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// Everything rtk keeps on disk: `~/.local/share/rtk` and its platform
-/// equivalents. The tracking database, tee spool, telemetry salt, trust store
+/// equivalents. The tracking database, tee spool, trust store
 /// and hook markers all hang off this.
 ///
 /// `None` when the platform gives no answer, which `dirs` reports for a

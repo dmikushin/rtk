@@ -11,7 +11,7 @@ tracking before calling `stream::die_by_relayed_signal`.
 
 Domain-agnostic building blocks with **no knowledge of any specific command, hook, or agent**. If a module references "git", "cargo", "claude", or any external tool by name, it does not belong here. Core is a leaf in the dependency graph — it is consumed by all other components but imports from none of them.
 
-Owns: configuration loading, token tracking persistence, the SQLite open and migrations shared by the tracking and recall databases, TOML filter engine, tee output recovery, display formatting, explicit shell/direct command construction, telemetry, per-request HTTP settings (`http.rs`: timeout, direct connection to this machine), the access a replaced file keeps (`file_access`), and shared utilities.
+Owns: configuration loading, token tracking persistence, the SQLite open and migrations shared by the tracking and recall databases, TOML filter engine, tee output recovery, display formatting, explicit shell/direct command construction, per-request HTTP settings (`http.rs`: timeout, direct connection to this machine), the access a replaced file keeps (`file_access`), and shared utilities.
 
 Does **not** own: command-specific filtering logic (that's `cmds/`), hook lifecycle management (that's `src/hooks/`), or analytics dashboards (that's `analytics/`).
 
@@ -126,9 +126,6 @@ compression = true          # sqlite: gzip blobs (lossless)
 tee_max_files = 20          # tee mode: rotation
 tee_max_file_size = 1048576 # tee mode: per-file cap
 # tee_directory = "/custom/tee/dir"
-
-[telemetry]
-enabled = true
 
 [hooks]
 exclude_commands = ["curl", "playwright"]  # Never auto-rewrite these

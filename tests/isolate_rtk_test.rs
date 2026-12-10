@@ -74,11 +74,6 @@ fn assert_isolated(mut cmd: Command) {
         "RTK_DB_PATH={db:?} outside {}",
         common::scratch_dir().display()
     );
-    assert_eq!(
-        child.get(&key("RTK_TELEMETRY_DISABLED")).copied(),
-        Some("1"),
-        "{child:?}"
-    );
     let mut leaked: Vec<_> = child
         .keys()
         .filter(|name| dropped.contains(*name))

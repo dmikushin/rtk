@@ -179,7 +179,7 @@ fn db_path(cfg: &RetrieverConfig) -> Result<PathBuf> {
         return Ok(p.clone());
     }
     // A test that names no store must never reach the developer's own: its rows
-    // would ship as real usage through the telemetry ping. `user_dirs::data` answers
+    // would mix with real usage. `user_dirs::data` answers
     // with a scratch directory in a test build.
     let base = super::user_dirs::data()
         .ok_or_else(|| anyhow::anyhow!("no local data directory available"))?;

@@ -28,7 +28,6 @@ fn run_rtk_gain(cwd: &Path, home: &Path) -> (bool, String, String) {
         .env("RTK_DB_PATH", home.join("rtk.db"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("RTK_TELEMETRY_DISABLED", "1")
         .output()
         .expect("run rtk gain");
 
@@ -47,7 +46,6 @@ fn run_rtk_ls(cwd: &Path, home: &Path) -> (bool, String, String) {
         .env("RTK_DB_PATH", home.join("rtk.db"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("RTK_TELEMETRY_DISABLED", "1")
         .output()
         .expect("run rtk ls .");
 
@@ -66,7 +64,6 @@ fn run_rtk_init(cwd: &Path, home: &Path, args: &[&str]) {
         .env("RTK_DB_PATH", home.join("rtk.db"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
         .env("XDG_DATA_HOME", home.join(".local/share"))
-        .env("RTK_TELEMETRY_DISABLED", "1")
         .stdin(Stdio::null())
         .output()
         .expect("run rtk init");

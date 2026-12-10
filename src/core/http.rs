@@ -18,19 +18,11 @@
 //!   scheme, and matches `NO_PROXY` entries as written: no trimming around commas,
 //!   no CIDR ranges.
 
-use std::net::IpAddr;
 use std::time::Duration;
 use ureq::RequestBuilder;
-use ureq::http::Uri;
 
 /// The longest a connection may take to open, whatever the request's own deadline.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Abandons the whole exchange after `timeout` (ureq's `timeout_global`), and the
-/// connection after [`CONNECT_TIMEOUT`] if that comes first.
-pub fn global_timeout<B>(request: RequestBuilder<B>, timeout: Duration) -> RequestBuilder<B> {
-    skip_proxy_if_local(with_global_timeout(request, timeout))
-}
 
 /// [`global_timeout`], never through a proxy: for RTK's own daemon, which may be
 /// bound to any of this machine's addresses.
@@ -77,28 +69,6 @@ pub fn read_text_lossy(
 /// Never goes through a proxy.
 fn direct<B>(request: RequestBuilder<B>) -> RequestBuilder<B> {
     request.config().proxy(None).build()
-}
-
-fn skip_proxy_if_local<B>(request: RequestBuilder<B>) -> RequestBuilder<B> {
-    if request.uri_ref().is_some_and(is_local) {
-        direct(request)
-    } else {
-        request
-    }
-}
-
-fn is_local(uri: &Uri) -> bool {
-    let Some(host) = uri.host() else {
-        return false;
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || host.parse::<IpAddr>().is_ok_and(|ip| {
-            // `0.0.0.0` / `[::]` is how a server bound to every interface reports
-            // itself; `::ffff:127.0.0.1` is loopback spelled as IPv6.
-            let ip = ip.to_canonical();
-            ip.is_loopback() || ip.is_unspecified()
-        })
 }
 
 /// A one-shot HTTP server on `127.0.0.1` for tests of code that sends requests.
@@ -191,36 +161,6 @@ mod tests {
     use super::test_server::{refused_port, serve_once};
     use super::*;
 
-    fn local(url: &str) -> bool {
-        is_local(&url.parse::<Uri>().expect("valid test URI"))
-    }
-
-    #[test]
-    fn local_hosts_are_recognised() {
-        assert!(local("http://127.0.0.1:8787/health"));
-        assert!(local("http://127.1.2.3/"));
-        assert!(local("http://localhost:11434/v1"));
-        assert!(local("http://LocalHost/"));
-        assert!(local("http://[::1]:8787/health"));
-        assert!(local("http://[::ffff:127.0.0.1]:8787/health"));
-        assert!(local("http://0.0.0.0:8787/health"));
-        assert!(local("http://[::]:8787/health"));
-    }
-
-    #[test]
-    fn remote_hosts_are_not_local() {
-        assert!(!local("https://api.anthropic.com/v1/messages"));
-        assert!(!local("http://10.0.0.1/"));
-        assert!(!local("http://localhost.example.com/"));
-        assert!(!local("http://[::2]/"));
-    }
-
-    /// `0x7f.1` is `127.0.0.1` in the inet_aton shorthand, which glibc and musl
-    /// resolve and the loopback check does not recognise: it stands in for this
-    /// machine reached through a LAN address.
-    #[cfg(target_os = "linux")]
-    const NOT_LOOPBACK_LOOKING: &str = "0x7f.1";
-
     type Build = fn(
         RequestBuilder<ureq::typestate::WithoutBody>,
     ) -> RequestBuilder<ureq::typestate::WithoutBody>;
@@ -247,22 +187,8 @@ mod tests {
     }
 
     #[test]
-    fn global_timeout_skips_the_proxy_for_loopback() {
-        assert_reaches_server_past_the_proxy("127.0.0.1", |r| {
-            global_timeout(r, Duration::from_secs(5))
-        });
-    }
-
-    #[test]
     fn direct_skips_the_proxy() {
         assert_reaches_server_past_the_proxy("127.0.0.1", direct);
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn direct_skips_the_proxy_for_a_host_that_is_not_loopback() {
-        assert!(!local(&format!("http://{NOT_LOOPBACK_LOOKING}/")));
-        assert_reaches_server_past_the_proxy(NOT_LOOPBACK_LOOKING, direct);
     }
 
     /// The response a one-shot server gives with `headers` and `body`.
@@ -294,14 +220,5 @@ mod tests {
         let mut response = fetch(headers, gzip);
         let read = read_text_lossy(&mut response, 4096).expect("exactly at the limit");
         assert_eq!(read.len(), 4096);
-    }
-
-    #[test]
-    #[cfg(target_os = "linux")]
-    fn other_hosts_keep_the_proxy() {
-        let result = call_past_refusing_proxy(NOT_LOOPBACK_LOOKING, |r| {
-            global_timeout(r, Duration::from_secs(5))
-        });
-        assert!(result.is_err(), "reached the server around the proxy");
     }
 }

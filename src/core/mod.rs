@@ -17,8 +17,6 @@ pub mod shell;
 pub mod stream;
 pub mod tee;
 pub mod tee_file;
-pub mod telemetry;
-pub mod telemetry_cmd;
 #[cfg(test)]
 pub mod test_isolation;
 pub mod toml_filter;

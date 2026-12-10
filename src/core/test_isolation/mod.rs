@@ -496,7 +496,6 @@ fn env_var_name(arg: &str) -> Option<String> {
         "DROID_HOME_ENV" => DROID_HOME_ENV,
         "PI_CODING_AGENT_DIR_ENV" => PI_CODING_AGENT_DIR_ENV,
         "REWRITE_HOST_ENV" => crate::hooks::decision::REWRITE_HOST_ENV,
-        "TELEMETRY_DISABLED_ENV" => crate::core::telemetry_cmd::TELEMETRY_DISABLED_ENV,
         _ => return None,
     };
     Some(value.to_string())
@@ -529,8 +528,8 @@ fn source_code() -> Vec<(String, String)> {
 /// Resolving a user location anywhere but `user_dirs`, or reading the
 /// environment anywhere but `user_env` and `user_dirs::env_path`, bypasses
 /// their `cfg(test)` redirects. A test reaching such a read then reads, writes
-/// or deletes the developer's own files (`telemetry forget` and the legacy-hook
-/// migration both delete), or takes its result from their settings and shell.
+/// or deletes the developer's own files (the legacy-hook
+/// migration deletes), or takes its result from their settings and shell.
 ///
 /// Every direct `var`/`var_os` read is refused, whatever it names, except the
 /// few in [`DIRECT_READS`]; each of those must still be there, so an exemption

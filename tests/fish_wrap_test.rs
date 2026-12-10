@@ -61,7 +61,6 @@ mod unix {
             .current_dir(home.path())
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
-            .env("RTK_TELEMETRY_DISABLED", "1")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -84,7 +83,6 @@ mod unix {
             .current_dir(home.path())
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
-            .env("RTK_TELEMETRY_DISABLED", "1")
             .output()
             .expect("run rtk hook check")
     }
@@ -465,8 +463,7 @@ mod unix {
             cmd.args(["rewrite", FISH_CHAIN])
                 .current_dir(home.path())
                 .env("HOME", home.path())
-                .env("XDG_CONFIG_HOME", home.path())
-                .env("RTK_TELEMETRY_DISABLED", "1");
+                .env("XDG_CONFIG_HOME", home.path());
             if let Some(host) = host {
                 cmd.env("RTK_REWRITE_HOST", host);
             }
@@ -499,7 +496,6 @@ mod unix {
                 .env("HOME", home.path())
                 .env("XDG_CONFIG_HOME", home.path())
                 .env("OPENCODE_CONFIG", &config)
-                .env("RTK_TELEMETRY_DISABLED", "1")
                 .output()
                 .expect("run rtk hook opencode");
             assert!(
@@ -524,7 +520,6 @@ mod unix {
             .env("HOME", home.path())
             .env("XDG_CONFIG_HOME", home.path())
             .env("OPENCODE_CONFIG", &config)
-            .env("RTK_TELEMETRY_DISABLED", "1")
             .output()
             .expect("run rtk hook check");
         assert!(

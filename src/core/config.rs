@@ -24,8 +24,6 @@ pub struct Config {
     #[serde(skip)]
     pub legacy_tee_fields_merged: bool,
     #[serde(default)]
-    pub telemetry: TelemetryConfig,
-    #[serde(default)]
     pub hooks: HooksConfig,
     #[serde(default)]
     pub limits: LimitsConfig,
@@ -229,15 +227,6 @@ impl Default for FilterConfig {
     }
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct TelemetryConfig {
-    pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consent_given: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub consent_date: Option<String>,
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LimitsConfig {
     /// Max total grep results to show (default: 200)
@@ -295,7 +284,7 @@ pub fn hook_rewrite_params() -> (Vec<String>, Vec<String>) {
 /// within a single `rtk` invocation (a `rtk` process is short-lived and exits
 /// after one subcommand, so there's no cross-invocation staleness to worry
 /// about) — but NOT used by any path that mutates and saves config within the
-/// same process run (e.g. `hooks::init::save_telemetry_consent`'s load-mutate-save),
+/// same process run (a load-mutate-save),
 /// since those must always observe a fresh read. Only reach for this from a
 /// caller that never itself writes config.toml.
 ///
@@ -765,38 +754,14 @@ exclude_commands = ["curl"]
     }
 
     #[test]
-    fn test_old_toml_without_consent_fields() {
+    fn test_config_with_removed_telemetry_section_still_loads() {
+        // Configs written before telemetry was removed carry this section.
         let toml = r#"
 [telemetry]
 enabled = true
+consent_given = false
 "#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert!(config.telemetry.enabled);
-        assert!(config.telemetry.consent_given.is_none());
-        assert!(config.telemetry.consent_date.is_none());
-    }
-
-    #[test]
-    fn test_telemetry_default_disabled() {
-        let config = Config::default();
-        assert!(!config.telemetry.enabled);
-        assert!(config.telemetry.consent_given.is_none());
-    }
-
-    #[test]
-    fn test_telemetry_consent_roundtrip() {
-        let toml = r#"
-[telemetry]
-enabled = true
-consent_given = true
-consent_date = "2026-04-10T12:00:00Z"
-"#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert_eq!(config.telemetry.consent_given, Some(true));
-        assert_eq!(
-            config.telemetry.consent_date.as_deref(),
-            Some("2026-04-10T12:00:00Z")
-        );
+        toml::from_str::<Config>(toml).expect("an unknown section must not break the config");
     }
 
     #[test]
