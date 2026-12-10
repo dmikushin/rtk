@@ -64,6 +64,10 @@ inline void eprintln() { stderr_write_str("\n"); }
 Result<std::string> stdin_read_to_string();
 /// Read all of stdin as bytes (`read_to_end`).
 Result<std::string> stdin_read_to_end();
+/// `stdin().take(limit).read_to_string(&mut s)`: at most `limit` bytes, an
+/// InvalidData error when they are not UTF-8. Rust's `Take` hands the reader a
+/// byte budget, so a longer stream is read no further than `limit`.
+Result<std::string> stdin_read_to_string_capped(size_t limit);
 /// `stdin().lock().lines()`: each line without its "\n" (and without a
 /// trailing "\r", as BufRead::lines strips "\r\n").
 std::vector<Result<std::string>> stdin_lines();

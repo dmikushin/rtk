@@ -5,6 +5,7 @@
 // `#[cfg(test)]` items (only `filter_errors`) are `#ifdef RTK_TEST`, as in the Rust file.
 #include "core/runner.hpp"
 
+#include "cmds/rust/cargo_cmd.hpp"
 #include "compat/fs.hpp"
 #include "compat/io.hpp"
 #include "compat/path.hpp"
@@ -15,22 +16,12 @@
 #include "core/truncate.hpp"
 #include "core/utils.hpp"
 
-// NOT TRANSLATED 1:1 — `asks_for_usage` below.
-//
-// Rust starts `asks_for_usage` by stripping Cargo's prefix options with
-// `crate::cmds::rust::cargo_cmd::CargoCommand::parse`, so `cargo -C dir install --version 1.2.3`
-// is read with the CARGO_INSTALL grammar, where `--version` takes a value and is not a usage
-// request. That header does not exist yet (the command filters are the last modules to be
-// ported) and its signature is not knowable from here, so the strip is not emitted rather than
-// guessed: the whole argv is scanned instead. The only divergence it causes is an invocation
-// carrying a Cargo prefix option together with a value-taking usage spelling — there the
-// request is reported where Rust reports none. See the report accompanying this port.
-
 #include <fmt/format.h>
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -472,7 +463,7 @@ HelpSpelling help_spelling(std::string_view stem, std::optional<std::string_view
 namespace {
 
 bool names_usage(std::span<const rtk::core::arg_tokenizer::Token> tokens,
-                 const std::vector<std::string>& args, const detail::HelpSpelling& spelling) {
+                 std::span<const std::string> args, const detail::HelpSpelling& spelling) {
   for (const auto& t : tokens) {
     const std::optional<std::string_view> arg =
         t.source_index < args.size() ? std::optional<std::string_view>(args[t.source_index])
@@ -511,18 +502,13 @@ bool names_usage(std::span<const rtk::core::arg_tokenizer::Token> tokens,
   return false;
 }
 
-bool asks_for_usage(std::string_view stem, const std::vector<std::string>& argv) {
+bool asks_for_usage(std::string_view stem, std::span<const std::string> argv) {
   // Cargo's prefix does not change the command's existing help/version semantics.
-  //
-  // Rust strips it here with `CargoCommand::parse(args)` and scans `&args[index..]`. That
-  // module is not translated yet (see the note at the top of this file), so the slice is the
-  // whole argv, which differs only for an invocation carrying a Cargo prefix option.
-  //
-  //   let args = if stem == "cargo" && let Some((_, index)) = CargoCommand::parse(args) {
-  //       &args[index..]
-  //   } else {
-  //       args
-  //   };
+  if (stem == "cargo") {
+    if (const auto parsed = cmds::rust::cargo_cmd::CargoCommand::parse(argv)) {
+      argv = argv.subspan(parsed->second);
+    }
+  }
 
   const std::optional<std::string_view> first =
       !argv.empty() ? std::optional<std::string_view>(argv.front()) : std::nullopt;

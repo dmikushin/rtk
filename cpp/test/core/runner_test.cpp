@@ -461,6 +461,8 @@ TEST(requests_help, a_flags_value_names_something_a_value_on_help_still_asks) {
   EXPECT_FALSE(asks("cargo", {"install", "ripgrep", "--version", "1.2.3"}));
   EXPECT_FALSE(asks("cargo", {"install", "ripgrep", "--version=1.2.3"}));
   EXPECT_TRUE(asks("cargo", {"install", "--version"})) << "alone it still asks";
+  EXPECT_FALSE(asks("cargo", {"-C", "dir", "install", "--version", "1.2.3"}));
+  EXPECT_TRUE(asks("cargo", {"+stable", "install", "--help"}));
   EXPECT_TRUE(asks("cargo", {"build", "--help=never"}));
   EXPECT_TRUE(asks("prettier", {"--help=x"}));
   EXPECT_TRUE(asks("go", {"build", "--help=x"}));

@@ -225,3 +225,31 @@ read the Rust file once, completely, then translate in order.
 
 `std::env::args()` / `args_os()` is `rtk::env::args()` (`compat/args.hpp`),
 recorded by `main()` with `rtk::env::set_args(argc, argv)` first thing.
+
+## The CLI layer (lib.rs → cpp/src/cli.{hpp,cpp} + main.cpp)
+
+clap is replaced by hand-written parsing, because rtk's CLI is not one command:
+`Commands` has ~80 variants, 52 of which are pure passthrough
+(`trailing_var_arg`, `allow_hyphen_values`: the tool's argv is the remainder
+verbatim) and 29 carry their own options plus `gain`'s twenty.
+
+- **Passthrough subcommands** parse nothing: match the name, hand the rest of
+  argv to the filter.
+- **Subcommands with options** are parsed by one small scanner in `cli.cpp`
+  that reproduces `getopt_long` in non-permuting mode (`+`, and `:` with
+  `opterr = 0`): it stops at the first non-option, accepts `--opt=val`,
+  `--opt val`, `-s val`, `-sval`, bundled short flags, and `--`. `+` matters:
+  without it GNU getopt permutes argv and steals flags that belong to the
+  wrapped tool.
+  Why not `getopt_long` itself: its state (`optind`, `optarg`) is global and
+  resets differently per platform, and the test harness parses thousands of
+  command lines in one process — the scanner is the same semantics in one
+  reentrant place instead of a wrapper that has to save and restore globals.
+- **By hand**, because getopt cannot express them: subcommand and nested
+  subcommand dispatch (`git status`, `docker compose …`, `kubectl get …`),
+  global flags (`-v`/`--verbose` recognized only before the subcommand;
+  `--skip-env` is `global = true`), clap's constraints (`requires`,
+  `conflicts_with`, default values, `value_parser` membership), and the
+  behaviour on a parse error: for a meta command print the error and exit 2,
+  for anything else take the fallback path and run the command as it is.
+- Help text need not be byte-identical, as PORTING.md already says for clap.

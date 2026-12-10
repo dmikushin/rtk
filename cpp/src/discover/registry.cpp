@@ -45,24 +45,9 @@
 #include "discover/rules.hpp"
 #include "discover/shell_wrapper.hpp"
 
-// Three command filters this file borrows from have no C++ header yet:
-// `cmds::rust::cargo_cmd::CargoCommand::parse`, `cmds::system::search::{Engine,
-// is_bare_file_list}` and `cmds::git::git_cmd::ls_tree_folds`. `cmds/go/golangci_cmd.hpp`
-// exists only for its flag table (see that file). Each block below takes effect the moment its
-// header lands; until then Rust's own "no answer" branch is kept, and each call site says
-// exactly what that changes.
-#if __has_include("cmds/rust/cargo_cmd.hpp")
 #include "cmds/rust/cargo_cmd.hpp"
-#define RTK_REGISTRY_HAVE_CARGO_CMD 1
-#endif
-#if __has_include("cmds/system/search.hpp")
 #include "cmds/system/search.hpp"
-#define RTK_REGISTRY_HAVE_SEARCH 1
-#endif
-#if __has_include("cmds/git/git_cmd.hpp")
 #include "cmds/git/git_cmd.hpp"
-#define RTK_REGISTRY_HAVE_GIT_CMD 1
-#endif
 
 namespace rtk::discover::registry {
 
@@ -851,7 +836,6 @@ std::string normalize_cargo_command(sv cmd) {
   const std::optional<sv> tail = rtk::str::strip_prefix(cmd, "cargo");
   if (tail.has_value() &&
       (rtk::str::starts_with(*tail, U' ') || rtk::str::starts_with(*tail, U'\t'))) {
-#ifdef RTK_REGISTRY_HAVE_CARGO_CMD
     const auto [raw_words, starts] = rtk::discover::lexer::words_and_spans(cmd);
     std::vector<std::string> words;
     words.reserve(raw_words.size() > 0 ? raw_words.size() - 1 : 0);
@@ -867,11 +851,6 @@ std::string normalize_cargo_command(sv cmd) {
       const size_t offset = starts[parsed->second + 1];
       return fmt::format("cargo {}{}", parsed->first.as_str(), cmd.substr(offset + word.size()));
     }
-#endif
-    // `cmds::rust::cargo_cmd::CargoCommand::parse` has no C++ translation yet, so the
-    // canonical-name normalization does not happen: `cargo +stable test` and
-    // `cargo --locked test` keep their prefix words here, where Rust rewrites them to
-    // `cargo test`. Every other branch of this function is Rust's.
   }
   return std::string(cmd);
 }
@@ -1860,16 +1839,8 @@ bool git_ls_tree_folds(sv cmd) {
   if (words.empty() || words.front() != "ls-tree") {
     return false;
   }
-#ifdef RTK_REGISTRY_HAVE_GIT_CMD
   const std::vector<std::string> ls_tree_args(words.begin() + 1, words.end());
   return rtk::cmds::git::git_cmd::ls_tree_folds(ls_tree_args);
-#else
-  // `cmds::git::git_cmd::ls_tree_folds` has no C++ translation yet. Rust asks it which
-  // `git ls-tree` argument lists rtk folds into one line per directory run; with no answer
-  // available the predicate reports "not folded", which is the permissive side: a producer
-  // stage that Rust would leave raw may be rewritten here.
-  return false;
-#endif
 }
 
 /// A folded file list (`-l`/`-L`/`--files`) carries its shared prefix in a header line, so a
@@ -1877,7 +1848,6 @@ bool git_ls_tree_folds(sv cmd) {
 /// A folded `git ls-tree` path list puts many paths on one line, so `head -5` or `cat` would
 /// no longer see git's lines either.
 bool producer_output_is_line_faithful(sv rtk_cmd, sv cmd) {
-#ifdef RTK_REGISTRY_HAVE_SEARCH
   rtk::cmds::system::search::Engine engine;
   if (rtk_cmd == "rtk grep") {
     engine = rtk::cmds::system::search::Engine::Grep;
@@ -1892,21 +1862,6 @@ bool producer_output_is_line_faithful(sv rtk_cmd, sv cmd) {
   const std::vector<std::string> words = rtk::discover::lexer::shell_split(cmd);
   for (size_t i = 1; i < words.size(); ++i) args.push_back(words[i]);
   return !rtk::cmds::system::search::is_bare_file_list(engine, args);
-#else
-  // `cmds::system::search::{Engine, is_bare_file_list}` has no C++ translation yet, so the
-  // `rtk grep`/`rtk rg` branch cannot answer. The `rtk git` case below does not need it and
-  // stays exact.
-  if (rtk_cmd == "rtk git") {
-    return !git_ls_tree_folds(cmd);
-  }
-  if (rtk_cmd == "rtk grep" || rtk_cmd == "rtk rg") {
-    // Rust returns `!is_bare_file_list(engine, &args)`. `is_bare_file_list` is false for
-    // every invocation, so this answers `true`: a bare file list that Rust keeps raw may be
-    // rewritten here.
-    return true;
-  }
-  return true;
-#endif
 }
 
 }  // namespace

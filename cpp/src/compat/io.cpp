@@ -3,6 +3,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdlib>
 #include <utility>
@@ -250,6 +251,26 @@ Result<std::string> stdin_read_to_string() {
   std::string all = RTK_TRY(stdin_read_to_end());
   if (!valid_utf8(all)) return rtk::Err(not_utf8());
   return all;
+}
+
+// `Take`: a byte budget over the same buffered reader. The buffer already holds bytes past the
+// budget, which stay for the next read — Rust's `take` wraps the reader and leaves the rest
+// unread the same way.
+Result<std::string> stdin_read_to_string_capped(size_t limit) {
+  stdin_sync();
+  StdinBuf& b = stdin_buf();
+  std::string out;
+  while (out.size() < limit) {
+    if (b.data.empty() && !b.eof) {
+      if (RTK_TRY(stdin_fill(b.data))) b.eof = true;
+    }
+    const size_t take = std::min(limit - out.size(), b.data.size());
+    out.append(b.data, 0, take);
+    b.data.erase(0, take);
+    if (take == 0 && b.eof) break;
+  }
+  if (!valid_utf8(out)) return rtk::Err(not_utf8());
+  return out;
 }
 
 // read_line hands the bytes it read to `out` only when they are UTF-8; the
