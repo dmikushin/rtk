@@ -39,7 +39,7 @@ For each command RTK runs, the database records:
 | `savings_pct` | `saved / input × 100`, a bash output byte ratio |
 | `exec_time_ms` | Execution time in milliseconds |
 
-The same database also holds filter parse failures and hook rewrite decisions, which feed `rtk gain` and `rtk session`.
+The same database also holds filter parse failures, which feed `rtk gain --failures`.
 
 Commands RTK passes through without filtering are tracked at 0% reduction. They still count toward
 `commands` and the token totals, but they are left out of `total_time_ms` and `avg_time_ms` (in the
@@ -83,13 +83,11 @@ billing.
 `measurement_complete` is false: historical reads, external tee reads, stderr
 and tracking failures are not measured here. `rtk gain --recalls` remains a
 separate unique-content metric. `retention_days` reports the configured tracking
-retention, and `rtk gain --reset` clears both histories. IDs are not sent in
-telemetry.
+retention, and `rtk gain --reset` clears both histories.
 
 ## Privacy
 
 - The tracking database is **local only** and never leaves your machine.
-- It is separate from telemetry. Telemetry is off by default and sends only anonymous aggregates if you opt in — see [Telemetry & Privacy](../guide/resources/telemetry.md).
 
 ## Retention
 

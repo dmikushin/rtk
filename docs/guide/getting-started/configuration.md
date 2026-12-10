@@ -31,7 +31,6 @@ database_path = "/custom/path/history.db"   # optional override
 colors = true               # colored output
 emoji = true                # use emojis in output
 max_width = 120             # maximum output width
-pro_hint = true             # rtk gain mentions RTK Pro once a day after your first week (terminal only)
 
 [filters]
 # These apply to file-reading commands (ls, find, grep, cat/rtk read).
@@ -51,40 +50,10 @@ tee_max_file_size = 1048576 # tee mode: per-file cap
 tee_on_success = false      # tee mode: legacy `mode = "always"`, archive successful runs too
 # tee_directory = "/custom/tee/dir"
 
-[telemetry]
-enabled = false             # opt-in anonymous daily ping (off by default) — see Telemetry & Privacy
-
 [hooks]
-exclude_commands = []       # commands to never auto-rewrite
-suppress_hook_warning = false # suppress the missing-hook warning only
-wrap_fish_scripts = false   # opt in to handing a fish script back as `rtk run --shell fish -c '…'`
-
-[awareness]
-level = "default"           # "default", "high", "full" — see Awareness level
+exclude_commands = []       # commands `rtk rewrite` never rewrites
+transparent_prefixes = []   # wrappers peeled before routing and put back after, e.g. "docker exec mycontainer"
 ```
-
-For full details on what is collected, opt-out options, and GDPR rights, see [Telemetry & Privacy](../resources/telemetry.md).
-
-## Awareness level
-
-`rtk init` writes a short instructions file for your agent (`~/.claude/RTK.md`, `~/.gemini/GEMINI.md`, …).
-`awareness.level` sets how much it says about RTK. Output is condensed the same way at every level.
-
-| Level | The agent is told | Pick it when |
-|-------|-------------------|--------------|
-| `default` | How to read condensed output. Nothing about RTK. | Hook-based agent, RTK stays invisible. |
-| `high` | `default` + what RTK is and `rtk gain`, `rtk bypass`, `RTK_DISABLED=1`, `rtk discover`. | You want to ask the agent about savings or to bypass RTK. |
-| `full` | `high` + "prefix external programs with `rtk`"; leave shell builtins and keywords unprefixed. | Agent without a hook, or you want the agent to drive RTK itself. |
-
-```toml
-[awareness]
-level = "high"
-```
-
-Re-run `rtk init -g` (or your agent's init command) to rewrite the file.
-
-Agents without a hook (Codex CLI, Cline, Windsurf, Kilo Code, Kimi) always get `full`,
-since the agent must type `rtk` itself. `rtk init` prints a note when it does this.
 
 ## Environment variables
 
@@ -95,10 +64,6 @@ since the agent must type `rtk` itself. `rtk init` prints a note when it does th
 | `RTK_RECALL_DB` | Override the recall database path |
 | `RTK_TEE=0` | Legacy alias of `RTK_RECALL=0` (still honored) |
 | `RTK_TEE_DIR` | Override the tee directory (tee mode) |
-| `RTK_TELEMETRY_DISABLED=1` | Disable telemetry |
-| `RTK_HOOK_AUDIT=1` | Enable hook audit logging |
-| `RTK_SUPPRESS_HOOK_WARNING=1` | Suppress the missing-hook warning only (not the outdated-hook upgrade prompt); `true`, `yes`, `on` also accepted |
-| `RTK_SUPPRESS_HOOK_WARNING=0` | Force the missing-hook warning back on, overriding `hooks.suppress_hook_warning`; `false`, `no`, `off` also accepted |
 | `SKIP_ENV_VALIDATION=1` | Skip env validation (useful with Next.js) |
 
 ## Recall system
@@ -141,7 +106,7 @@ To see how often your assistant actually goes back for elided output — and whi
 
 ## Excluding commands from auto-rewrite
 
-Prevent specific commands from being rewritten by the hook:
+Prevent specific commands from being rewritten by `rtk rewrite`:
 
 ```toml
 [hooks]
@@ -190,19 +155,6 @@ Or for a single invocation:
 RTK_DISABLED=1 git rebase main
 ```
 
-## Telemetry
-
-Telemetry is **off by default** and only runs after you opt in — `rtk init` asks once (`[y/N]`, default no), or run `rtk telemetry enable`. Once enabled, RTK sends at most one anonymous ping per day. No personal data, no file paths, no command content.
-
-Data sent: device hash, version, OS, architecture, command count/24h, top commands, savings %.
-
-To opt out again:
-
-```bash
-rtk telemetry disable              # withdraw consent
-export RTK_TELEMETRY_DISABLED=1    # block telemetry regardless of config
-```
-
 ## Custom filters
 
 Add your own filters (or override built-ins) in either location:
@@ -210,7 +162,7 @@ Add your own filters (or override built-ins) in either location:
 - **Project-local** — `.rtk/filters.toml` in your project root (committed with the repo)
 - **User-global** — `~/.config/rtk/filters.toml` (applies to every project)
 
-See [`src/filters/README.md`](https://github.com/rtk-ai/rtk/blob/master/src/filters/README.md) for the full TOML DSL reference.
+See [`src/filters/README.md`](../../../src/filters/README.md) for the full TOML DSL reference.
 
 ### Trusting custom filters
 
@@ -221,6 +173,6 @@ rtk trust      # shows each filter and asks to confirm (--yes to skip the prompt
 rtk untrust    # revokes trust
 ```
 
-`rtk init` also detects existing filters and lets you enable them — interactively, or non-interactively with `--trust-filters` / `--no-trust-filters`. Trust is tied to the file's contents (SHA-256), so editing a trusted file requires re-running `rtk trust`.
+Trust is tied to the file's contents (SHA-256), so editing a trusted file requires re-running `rtk trust`.
 
 > **Upgrading:** earlier versions applied `~/.config/rtk/filters.toml` without trust. After upgrading, the user-global file is gated like project filters — if you already relied on a global filter, run `rtk trust` once to re-enable it.

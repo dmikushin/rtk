@@ -31,17 +31,7 @@ rtk gain --quota -t pro   # use pro tier token budget for estimate
 rtk gain --recalls        # recall efficiency per filter (calibration)
 
 # Live dashboard
-rtk gain                  # auto-launches the dashboard when the RTK Proxy runs
-rtk gain --watch          # force the dashboard
-rtk gain --text           # force the static view
-
-# Attribution (where the savings came from)
-rtk gain --by-method      # per compression method
-rtk gain --by-rule        # per pipeline rule
-rtk gain --by-layer       # per token layer (read, tool_result, history, ...)
-rtk gain --by-pipeline    # per pipeline
-rtk gain --pipeline NAME  # one pipeline, sliced by where its savings land
-rtk gain --shadow         # what shadow rules would have saved
+rtk gain --watch
 
 # Export
 rtk gain --all --format json > savings.json
@@ -109,10 +99,6 @@ Same columns as daily, aggregated by Monday-Sunday week or calendar month.
   "monthly": [...]
 }
 ```
-
-## The RTK Pro line
-
-After a week of data, `rtk gain` ends with one dim line about [RTK Pro](https://pro.rtk-ai.app), at most once a day and only on a terminal: a piped `rtk gain`, and so an agent reading it, never sees it. `pro_hint = false` under `[display]` in `config.toml`, or `RTK_PRO_HINT=0`, turns it off.
 
 ## How token estimation works
 
@@ -211,79 +197,15 @@ rtk gain --quota -t 20x   # 20× usage plan budget
 
 The tiers (`pro`, `5x`, `20x`) correspond to Anthropic Claude API subscription levels, each with a different monthly token allocation. RTK uses those allocations as a denominator to express your savings as a percentage of your budget.
 
-:::tip[Find missed savings]
-`rtk gain` shows what RTK saved. To find commands that ran *without* RTK and calculate what you lost, see [rtk discover](./discover.md).
-:::
-
 ## Live dashboard
 
-`--watch` replaces the static report with a full-screen live dashboard covering **both** savings layers at once: the agent hooks trimming command output, and the [RTK Proxy](../proxy/overview.md) compressing billed input tokens.
+`--watch` replaces the static report with a full-screen live dashboard of the same command-filtering savings, refreshed every two seconds.
 
 ```bash
 rtk gain --watch
 ```
 
-### Auto-launch
-
-A bare `rtk gain` launches the dashboard **automatically** once the RTK Proxy is running. All four conditions must hold:
-
-1. You passed no flag asking for a specific static view — no `--daily`, `--weekly`, `--monthly`, `--all`, `--history`, `--graph`, `--quota`, and `--format` left at `text`.
-2. You did not pass `--text`.
-3. Standard output is an interactive terminal — piping or redirecting opts out, so scripts and cron jobs are unaffected.
-4. The RTK Proxy is running and reachable.
-
-Without the proxy running, `rtk gain` behaves exactly as it always has.
-
-`--text` is the escape hatch — it forces the static view with the proxy up:
-
-```bash
-rtk gain --text
-```
-
-`--watch` and `--text` are mutually exclusive. Asking for `--watch` without a terminal falls back to the text view with a warning rather than failing.
-
-## Attribution
-
-The default report tells you *how much* was saved. The attribution flags tell you *where it came from*, which helps you tune a pipeline. Each covers both the hook and proxy sites; proxy figures appear only if you run the [RTK Proxy](../proxy/overview.md).
-
-```bash
-rtk gain --by-method      # which compression method did the work
-rtk gain --by-rule        # which pipeline rule fired
-rtk gain --by-layer       # which token layer (read, tool_result, history, ...)
-rtk gain --by-pipeline    # which pipeline
-```
-
-These combine — passing several renders several sections in one report.
-
-At the proxy, what `proxy.request` rules remove is counted under the `rules` method and credited to the rule that rewrote each tool result. Rules chained with `continue = true` run as one chain and share one entry (`first + second`). The default report lists the largest of them under `via rules`, and `--by-rule` lists them all:
-
-```
-Trimmed in flight: 1.7K removed across the 1 req it touched (per-mechanism ratios below)
-  via rules:       1.7K
-    web-pages:     1.7K
-```
-
-### One pipeline in detail
-
-`--pipeline <NAME>` slices a single pipeline by where its savings actually land: which tool outputs the hooks trimmed, and which methods compressed billed input.
-
-```bash
-rtk gain --pipeline my-pipeline
-```
-
-### Shadow rules
-
-Shadow rules are recorded but never emitted — they let you measure a rule's effect before trusting it with real output. `--shadow` reports what they *would* have saved:
-
-```bash
-rtk gain --shadow
-```
-
-A shadow rule showing strong savings is a candidate to promote; one showing nothing is a rule you can delete.
-
-:::note[Full edition only]
-Rule, pipeline and shadow attribution describe the compression engine, which the Apache-2.0 edition does not include. See [Editions and Licensing](../resources/editions.md).
-:::
+Asking for `--watch` without a terminal falls back to the text view with a warning rather than failing.
 
 ## Recall efficiency
 
@@ -317,7 +239,7 @@ How to read it:
 The two sections are never merged because the data quality differs:
 
 - **SQLITE (exact)**: reads go through `rtk recall <hash>`, the only access path, so the count is exact.
-- **TEE (approximate)**: in legacy [tee mode](../getting-started/configuration.md#recall-system), reads are shell commands (`tail`, `cat`, `grep`, …) observed by the rewrite hook before execution. Editor or assistant file-tool reads are invisible, denied commands are not counted, and the per-file dedup window is finite — so the `≥` rate is approximate, not exact. A high rate is still a reliable signal that the cap is too aggressive.
+- **TEE (approximate)**: in legacy [tee mode](../getting-started/configuration.md#recall-system), reads are shell commands (`tail`, `cat`, `grep`, …) observed by `rtk rewrite` before execution. Editor or assistant file-tool reads are invisible, and the per-file dedup window is finite — so the `≥` rate is approximate, not exact. A high rate is still a reliable signal that the cap is too aggressive.
 
 Stats survive entry eviction and retention cleanup: calibration data is kept even after the underlying outputs are purged.
 
@@ -327,7 +249,7 @@ Stats survive entry eviction and retention cleanup: calibration data is kept eve
 ```bash
 ls -lh ~/.local/share/rtk/history.db
 sqlite3 ~/.local/share/rtk/history.db "SELECT COUNT(*) FROM commands"
-git status    # run any tracked command to generate data
+rtk git status    # run any tracked command to generate data
 ```
 
 **Incorrect statistics:** Token estimation is a heuristic. For precise counts, use `tiktoken`:

@@ -7,7 +7,7 @@ sidebar:
 
 # What RTK Optimizes
 
-Once RTK is installed with a hook, these commands are automatically intercepted and filtered. You run them normally — the hook rewrites them transparently before execution.
+`rtk rewrite` turns these commands into their filtered `rtk` form before they run. The caller (dario's Bash provider) runs the rewritten command in place of the original.
 
 :::note
 RTK reduces **bash output bytes** — the only thing it controls. Those bytes are one contributor to input tokens, and input tokens are only part of a bill that also counts output tokens. See [How RTK Savings Work](./savings-explained.md).
@@ -28,7 +28,7 @@ For `ls-tree`, read `src/ lib.rs main.rs` as `src/lib.rs` and `src/main.rs`.
 `./` means no directory part in Git's output; omit that prefix to rebuild the
 original paths. Paths with spaces or Git C-quoting stand alone in
 double quotes; Git's escapes are preserved. Listings that would not shrink pass
-through unchanged. The hook keeps Git's original lines when you pipe a foldable
+through unchanged. `rtk rewrite` keeps Git's original lines when you pipe a foldable
 listing into `head`, `tail`, or `cat`.
 
 ## GitHub CLI
@@ -162,7 +162,7 @@ rtk -vvv git status
 
 ## Commands that are not rewritten
 
-If a command isn't intercepted by the hook rules, RTK runs it through passthrough — the output reaches the LLM unchanged. You can explicitly track unsupported commands:
+If `rtk rewrite` has no rule for a command, the command runs unchanged and its output reaches the LLM as it is. You can explicitly track unsupported commands:
 
 ```bash
 rtk bypass cargo run      # runs cargo run, tracks usage, no filtering
@@ -174,4 +174,3 @@ To check whether any command will be rewritten before running it:
 rtk rewrite -- "<command>"   # prints the rewritten command, or exits 1 if left alone
 ```
 
-To check which commands were missed opportunities: `rtk discover`.

@@ -32,16 +32,15 @@ Full explanation: [How RTK Savings Work](../guide/resources/savings-explained.md
 12. [Cloud and databases](#cloud-and-databases)
 13. [Stacked PRs (Graphite)](#stacked-prs-graphite)
 14. [Analytics and tracking](#analytics-and-tracking)
-15. [Hook system](#hook-system)
+15. [Command rewriting](#command-rewriting)
 16. [Configuration](#configuration)
 17. [Recall system (output recovery)](#recall-system)
-18. [Telemetry](#telemetry)
 
 ---
 
 ## Overview
 
-rtk acts as a proxy between an LLM (Claude Code, Gemini CLI, etc.) and system commands. Four filtering strategies are applied depending on the command type:
+rtk acts as a proxy between an LLM and system commands. Four filtering strategies are applied depending on the command type:
 
 | Strategy | Description | Example |
 |----------|-------------|---------|
@@ -328,7 +327,7 @@ also stand alone, with their escapes preserved.
 
 The default mode/type/object listing, `-l`, `-z`, custom formats, unknown options,
 failed commands, and listings that would not shrink pass through unchanged.
-The hook leaves foldable commands unrewritten before consumers such as `head`,
+`rtk rewrite` leaves foldable commands unrewritten before consumers such as `head`,
 `tail`, and `cat`, including when Git global options precede `ls-tree`.
 
 ---
@@ -461,8 +460,8 @@ Shows the commit summary + stat + compact diff.
 > A hand-written `rtk git show HEAD:x > file` can therefore silently
 > truncate the content (the exit code stays 0). To capture the full
 > file, follow the recovery hint, or use `rtk proxy git show`. A bare
-> `git show` is not enough when the RTK hook is active: it is rewritten to
-> `rtk git show`, which windows the output again.
+> `git show HEAD:x > file` is not rewritten by `rtk rewrite` (it redirects
+> to a file), so it writes the whole file.
 
 ---
 
@@ -1179,143 +1178,34 @@ Top commands:
 
 ---
 
-### `rtk discover` -- Missed opportunities
+## Command rewriting
 
-**Purpose:** Analyzes Claude Code history to find commands that rtk could have optimized.
+Before running a command, the caller (dario's Bash provider) asks `rtk rewrite` for its RTK equivalent and runs that instead:
 
-```bash
-rtk discover                          # Current project, last 30 days
-rtk discover --all --since 7          # All projects, last 7 days
-rtk discover -p /path/to/project      # Filter by project
-rtk discover --limit 20               # Max commands per section
-rtk discover --format json            # JSON export
+```
+"git status"  ->  rtk rewrite -- "git status"  ->  "rtk git status"  ->  filtered output
 ```
 
-**Options:**
-
-| Option | Short | Description |
-|--------|-------|-------------|
-| `--project` | `-p` | Filter by project path |
-| `--limit` | `-l` | Max commands per section (default: 15) |
-| `--all` | `-a` | Scan all projects |
-| `--since` | `-s` | Last N days (default: 30) |
-| `--format` | `-f` | Format: `text`, `json` |
-
----
-
-### `rtk learn` -- Learn from errors
-
-**Purpose:** Analyzes Claude Code CLI error history to detect recurring corrections.
-
-```bash
-rtk learn                             # Current project
-rtk learn --all --since 7             # All projects
-rtk learn --write-rules               # Generate .claude/rules/cli-corrections.md
-rtk learn --min-confidence 0.8        # Confidence threshold (default: 0.6)
-rtk learn --min-occurrences 3         # Minimum occurrences (default: 1)
-rtk learn --format json               # JSON export
-```
-
----
-
-### `rtk cc-economics` -- Claude Code economics
-
-**Purpose:** Compares Claude Code spending (via ccusage) with the bash output saved by RTK.
-
-```bash
-rtk cc-economics                      # Summary
-rtk cc-economics --daily              # Daily breakdown
-rtk cc-economics --weekly             # Weekly breakdown
-rtk cc-economics --monthly            # Monthly breakdown
-rtk cc-economics --all                # All breakdowns
-rtk cc-economics --format json        # JSON export
-```
-
----
-
-### `rtk hook-audit` -- Hook metrics
-
-**Prerequisite:** Requires `RTK_HOOK_AUDIT=1` in the environment.
-
-```bash
-rtk hook-audit                        # Last 7 days (default)
-rtk hook-audit --since 30             # Last 30 days
-rtk hook-audit --since 0              # Full history
-```
-
----
-
-## Hook system
-
-### How it works
-
-The RTK hook intercepts Bash commands in Claude Code **before they run** and automatically rewrites them to their RTK equivalent.
-
-**Flow:**
-```
-Claude Code "git status"
-    |
-    v
-settings.json -> PreToolUse hook
-    |
-    v
-rtk-rewrite.sh (bash)
-    |
-    v
-rtk rewrite "git status"  ->  "rtk git status"
-    |
-    v
-Claude Code runs "rtk git status"
-    |
-    v
-Filtered output returned to Claude
-```
-
-**Key points:**
-- Claude never sees the rewrite -- it simply receives optimized output
-- The hook is a lightweight delegator that calls `rtk rewrite`
 - Commands already prefixed with `rtk` pass through unchanged
 - Heredocs (`<<`) are not modified
 - Unrecognized commands pass through unchanged
 
-### Installation
-
-```bash
-rtk init -g                     # Recommended install (hook + RTK.md)
-rtk init -g --auto-patch        # Non-interactive (CI/CD)
-rtk init -g --hook-only         # Hook only, without RTK.md
-rtk init --show                 # Check the installation
-rtk init -g --uninstall         # Uninstall
-```
-
-### Installed files
-
-| File | Description |
-|------|-------------|
-| `~/.claude/hooks/rtk-rewrite.sh` | Hook script (delegates to `rtk rewrite`) |
-| `~/.claude/RTK.md` | Minimal instructions for the LLM |
-| `~/.claude/settings.json` | PreToolUse hook registration |
-
 ### `rtk rewrite` -- Command rewriting
 
-Internal command used by the hooks. The exit code carries the permission decision, taken from Claude Code's permission rules applied to every command in a chain:
+- `0`: prints the rewritten command; run it instead of the original
+- `1`: no output, no rewrite (no RTK equivalent, nothing to rewrite, a command excluded in config, or a construct RTK does not rewrite such as `$(...)` or a file redirect); the command runs unchanged
 
-- `0`: prints the rewritten command; allow rules cover every command, so the hook may allow it without asking
-- `1`: no output, no rewrite (no RTK equivalent, nothing to rewrite, a command excluded in config, a construct RTK does not rewrite such as `$(...)` or a file redirect, a deny rule matched inside a shell wrapper's script, or an ask seen only once a line continuation is joined); the command runs unchanged
-- `2`: a deny matched (checked before anything else). With no output, a deny rule matched and the hook defers to the agent's own deny. With output, an rtk pipeline rule denied or routed the command, and the hook blocks it with that message
-- `3`: prints the rewritten command; an ask rule matched, or allow rules do not cover every command, including when there are no rules at all; the agent asks for confirmation
-
-An integration therefore reads stdout on `0` and `3` (and on `2`, for the block message), and keeps the confirmation prompt on `3`. With `RTK_REWRITE_HOST=openclaw`, an integration that handles approval itself gets `0` in place of every `3` that does not come from an ask rule; an integration that allows without asking on `0` therefore runs `rtk rewrite` without that variable.
+Pass `--` before the command, so that one that reads as an option (`--help`) is looked up rather than parsed.
 
 ```bash
-rtk rewrite "git status"           # -> "rtk git status" (exit 3 with no rules)
-rtk rewrite "echo hello"           # -> (exit 1, no rewrite)
-rtk rewrite "rtk git status"       # -> "rtk git status" (exit 3 with no rules, unchanged)
+rtk rewrite -- "git status"        # -> "rtk git status" (exit 0)
+rtk rewrite -- "echo hello"        # -> (exit 1, no rewrite)
+rtk rewrite -- "rtk git status"    # -> "rtk git status" (exit 0, unchanged)
 ```
 
-### `rtk verify` -- Integrity check
+### `rtk verify` -- TOML filter tests
 
-Checks the integrity of the installed hook with a SHA-256 check.
+Runs the inline tests of the TOML filters (`--filter NAME` for one, `--require-all` to fail on a filter without tests).
 
 ```bash
 rtk verify
@@ -1367,57 +1257,6 @@ Before comparing, RTK strips the wrapper, interpreter or path, so `"playwright"`
 `python3 -m pytest tests/`. Arguments are kept: `"^ls$"` excludes bare `ls` without
 also matching `ls -la`.
 
-### Unambiguously-fish scripts
-
-Some hosts evaluate the command string with a POSIX-compatible layer even when
-the user's shell is fish: a multi-line fish script (`if ... end`, `; and`,
-`; or`) then fails to parse before RTK even starts. The hook detects
-**unambiguous** scripts (a fish-only keyword such as `end`, `begin`, `switch`,
-`and`, `or`, `not` at command position, with no POSIX `then`/`fi`/`do`/`done`
-marker) and hands them back for explicit fish execution:
-
-```
-if test -d src\n  git status\nend
--> rtk run --shell fish -c 'if test -d src\n  git status\nend'
-
-git diff HEAD~3 HEAD; and true
--> rtk run --shell fish -c 'rtk git diff HEAD~3 HEAD; and true'
-```
-
-Key points:
-
-- **Off by default.** Turn it on with `wrap_fish_scripts = true` under
-  `[hooks]`.
-- **What turning it on costs.** The script reaches Claude Code's approval
-  prompt as a single `rtk run` command, so the prompt — and every permission
-  rule — sees that command, not the script's own. RTK therefore marks every
-  wrap as an explicit *ask*, and withholds it entirely when it can see any
-  `deny` rule, or when a settings file it reads is unparsable or unreadable.
-  Some rule sources never reach the hook at all: `--settings`,
-  `--disallowedTools`, managed settings, and the project directory the agent
-  has `cd`'d away from. A rule in one of those becomes an approval prompt
-  instead of a refusal.
-- **It happens only on `rtk hook claude`, and only when every Claude Code
-  settings file RTK reads parsed and none of them has a `deny` rule.** Once a
-  script reaches a fish, RTK can no longer say which commands run: fish starts
-  one where bash has no grammar at all, and resolves words at run time. Every
-  other host, every rules-only agent and `rtk rewrite` keep the behaviour they
-  had without this feature.
-- The script's own commands go through the ordinary rewrite rules first, so
-  wrapping costs no savings. A *multi-line* block opened by
-  `if`/`for`/`while`/`switch` is carried through unrewritten, as the rewrite
-  rules leave such blocks alone; a single-line `if ...; ...; end` is rewritten
-  like any other chain.
-- Requires a resolvable `fish` binary; disabled on Windows.
-- Also left alone — and so following the usual path, rewrite rules included:
-  ambiguous or POSIX scripts; those RTK cannot decompose for the permission
-  check (command substitution, including fish's own `(cmd)`, and a redirect to
-  a file — so `for f in (ls) ... end`); those containing `\\` or `\'` (fish and
-  POSIX single quotes disagree); and fish's `&|` pipe, which the rewrite cannot
-  re-emit in a form fish accepts.
-
----
-
 ## Configuration
 
 ### Configuration file
@@ -1436,7 +1275,7 @@ rtk config --create       # Create the file with default values
 [tracking]
 enabled = true              # Enable/disable tracking
 history_days = 90           # Retention in days (automatic cleanup)
-database_path = "/custom/path/tracking.db"  # Custom path (optional)
+database_path = "/custom/path/history.db"  # Custom path (optional)
 
 [display]
 colors = true               # Colored output
@@ -1455,14 +1294,9 @@ retention_days = 30         # Entry retention
 # A legacy [tee] section is still recognized: mapped to mode = "tee",
 # or "disabled" if enabled = false
 
-[telemetry]
-enabled = false             # Anonymous telemetry (1 ping/day, requires consent)
-# consent_given = true      # Set automatically by `rtk init` or `rtk telemetry enable`
-# consent_date = "..."      # Consent date (RFC 3339)
-
 [hooks]
 exclude_commands = []       # Commands excluded from automatic rewriting
-wrap_fish_scripts = false   # Opt in to handing a fish script back as `rtk run --shell fish -c`
+transparent_prefixes = []   # Wrappers peeled before routing and put back after
 ```
 
 ### Environment variables
@@ -1471,8 +1305,6 @@ wrap_fish_scripts = false   # Opt in to handing a fish script back as `rtk run -
 |----------|-------------|
 | `RTK_RECALL=0` | Disable recall saving |
 | `RTK_TEE_DIR` | Override the tee directory ("tee" mode) |
-| `RTK_TELEMETRY_DISABLED=1` | Disable telemetry |
-| `RTK_HOOK_AUDIT=1` | Enable hook auditing |
 | `SKIP_ENV_VALIDATION=1` | Disable env validation (Next.js, etc.) |
 
 ---
@@ -1501,7 +1333,7 @@ rtk config recall <mode>     # Change mode without editing the config (sqlite|te
 
 `rtk gain --recalls` keeps data strictly separated by mode: an exact rate in sqlite mode
 (reads go through `rtk recall`), an approximation (`≥`) in tee mode (only bash reads
-are detectable through the hook, not the Read tool). A high rate indicates a filter
+are detectable through `rtk rewrite`, not the Read tool). A high rate indicates a filter
 that hides output the agent comes back for.
 
 **Configuration:**
@@ -1522,31 +1354,6 @@ field for manual editing is `[retriever] mode`.
 
 ---
 
-## Telemetry
-
-RTK can send one anonymous ping per day (23-hour interval) for usage statistics. Telemetry is opt-in and **disabled by default**; it requires explicit consent (GDPR Art. 6, 7). `rtk init` asks for consent with a `[y/N]` prompt.
-
-**Data sent:** device hash (SHA-256 of a random salt), version, OS, architecture, command count over 24h, top commands, bash output reduction percentage, recall counters per filter family (elisions/retrievals -- names taken from a closed allowlist, never a hash, path, argument or content).
-
-**Data controller:** `RTK AI Labs`, contact@rtk-ai.app
-
-**Managing telemetry:**
-```bash
-rtk telemetry status     # Show consent status
-rtk telemetry enable     # Give consent (interactive prompt)
-rtk telemetry disable    # Withdraw consent
-rtk telemetry forget     # Withdraw + delete local data + request server-side erasure
-```
-
-**Disable via environment variable:**
-```bash
-export RTK_TELEMETRY_DISABLED=1
-```
-
-No personal data, no command content and no file path is transmitted. Server retention: 12 months max. Details: [docs/TELEMETRY.md](../TELEMETRY.md)
-
----
-
 ## Commands by category
 
 | Category | Commands |
@@ -1559,7 +1366,7 @@ No personal data, no command content and no file path is transmitted. Server ret
 | **Packages** | pnpm, npm, pip, deps, prisma |
 | **Containers** | docker, kubectl |
 | **Data** | json, env, log, curl, wget |
-| **Analytics** | gain, discover, learn, cc-economics |
+| **Analytics** | gain |
 
 ---
 

@@ -36,9 +36,9 @@
 4. **Fail-Safe**: If filtering fails, fall back to original output
 5. **Transparent**: Users can always see raw output with `-v` flags
 
-### Hook Architecture (v0.9.5+)
+### Command Rewriting
 
-> For the hook interception diagram and agent-specific JSON formats, see [TECHNICAL.md](TECHNICAL.md#32-hook-interception-command-rewriting) and [hooks/README.md](../../src/hooks/README.md).
+> For the `rtk rewrite` pipeline, see [TECHNICAL.md](TECHNICAL.md#31-command-rewriting) and [src/hooks/README.md](../../src/hooks/README.md).
 
 Two hook strategies:
 
@@ -179,9 +179,9 @@ Database: ~/.local/share/rtk/history.db
 ### Module Breakdown
 
 - **Command Modules**: `src/cmds/` — organized by ecosystem (git, rust, js, python, go, dotnet, cloud, system, ruby). Each ecosystem README lists its files.
-- **Core Infrastructure**: `src/core/` — utils, filter, tracking, retriever (recall store), tee, tee_file, config, toml_filter, display_helpers, telemetry, arg_tokenizer
-- **Hook System**: `src/hooks/` — init, rewrite, permissions, hook_cmd, hook_check, hook_audit, verify, trust, integrity
-- **Analytics**: `src/analytics/` — gain, cc_economics, ccusage, session_cmd
+- **Core Infrastructure**: `src/core/` — utils, filter, tracking, retriever (recall store), tee, tee_file, config, toml_filter, display_helpers, arg_tokenizer
+- **Rewrite and trust**: `src/hooks/` — rewrite_cmd, trust, verify_cmd
+- **Analytics**: `src/analytics/` — gain, gain_tui
 
 ### Module Count Breakdown
 
@@ -828,40 +828,7 @@ Modules with Exit Code Preservation:
 
 > For config file format, recall/tee settings, tracking database path, and TOML filter tiers, see [src/core/README.md](../../src/core/README.md).
 
-Two tiers: **User settings** (`~/.config/rtk/config.toml`) and **LLM integration** (CLAUDE.md via `rtk init`).
-
-### Initialization Flow
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                      rtk init Workflow                                 │
-└────────────────────────────────────────────────────────────────────────┘
-
-$ rtk init [--global]
-      ↓
-Check existing CLAUDE.md:
-  • --global? → ~/.config/rtk/CLAUDE.md
-  • else      → ./CLAUDE.md
-      ↓
-      ├─ Exists? → Warn user, ask to overwrite
-      └─ Not exists? → Continue
-      ↓
-Prompt: "Initialize rtk for LLM usage? [y/N]"
-      ↓ Yes
-Write template:
-┌─────────────────────────────────────┐
-│ # CLAUDE.md                         │
-│                                     │
-│ Use `rtk` prefix for commands:      │
-│ - rtk git status                    │
-│ - rtk lint                          │
-│ - rtk test                          │
-│                                     │
-│ Benefits: ≥20% less bash output     │
-└─────────────────────────────────────┘
-      ↓
-Success: "✓ Initialized rtk for LLM integration"
-```
+User settings live in `~/.config/rtk/config.toml`.
 
 ---
 

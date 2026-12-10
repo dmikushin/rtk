@@ -2,18 +2,13 @@
 
 **Welcome!** We appreciate your interest in contributing to rtk.
 
-## Quick Links
-
-- [Report an Issue](../../issues/new)
-- [Open Pull Requests](../../pulls)
-- [Start a Discussion](../../discussions)
-- [Technical Documentation](docs/contributing/TECHNICAL.md) — Architecture, end-to-end flow, folder map, how to write tests
+This fork is vendored by dario and slimmed to `rtk rewrite` and the filters (see [README.md](README.md)). Technical documentation: [docs/contributing/TECHNICAL.md](docs/contributing/TECHNICAL.md) — architecture, end-to-end flow, folder map, how to write tests.
 
 ---
 
 ## What is rtk?
 
-**rtk (Rust Token Killer)** is a coding agent proxy that cuts noise from command outputs. It filters and compresses CLI output before it reaches your LLM context, so the agent reads less bash output on common operations.
+**rtk (Rust Token Killer)** is a command proxy that cuts noise from command outputs. It filters and compresses CLI output before it reaches your LLM context, so the agent reads less bash output on common operations.
 
 Every percentage in this repo measures **bash output**, not your bill: those bytes are one contributor to input tokens, and input tokens are only part of a cost that also counts output tokens. See [How RTK Savings Work](docs/guide/resources/savings-explained.md) before quoting any figure.
 
@@ -28,7 +23,6 @@ Every percentage in this repo measures **bash output**, not your bill: those byt
 | **Build** | New filters, new command support, new features (for core features, discuss with maintainers before) |
 | **Review** | Review open PRs, test changes locally, leave constructive feedback |
 | **Document** | Improve docs, clarify |
-| **Extend** | Write your own pipeline method as a Rust plugin — no core change needed. See the [Plugins guide](docs/guide/pipelines/plugins.md) (`rtk plugins new/build`) |
 ---
 
 ## Design Philosophy
@@ -86,22 +80,12 @@ Commands that produce **text output** (typically 100+ tokens) whose bytes can be
 
 When implementing a new filter/cmds, be aware of the [Design Philosophy](#design-philosophy) above.
 
-RTK also provides an engine with pipelines and a daemon, allowing you to build beyond bash compression (smart routing and delegation, cache optimization, compression, ...)
-
 ### Out of Scope
 
 - Interactive TUIs (htop, vim, less): not batch-mode compatible
 - Binary output (images, compiled artifacts): no text to filter
 - Trivial commands: not worth the overhead and may lose important information
 - Commands with no text output: nothing to compress
-- Others features not related to a LLM-proxy like RTK
-
-RTK Open Source should not conflicts with [RTK Pro](https://pro.rtk-ai.app) features, example of features not accepted in RTK Open Source:
-
-- Secret redaction, PII masking (conflict with RTK Pro Shield)
-- Blocking dangerous commands or action (conflict with RTK Pro Policies)
-
-If any hesitation of whether a feature can be accepted or not, you can reach us to discuss about this on our [Discord](https://discord.com/invite/RySmvNF5kF)
 
 ### TOML vs Rust: Which One?
 
@@ -121,137 +105,9 @@ For the step-by-step checklist (create filter, register rewrite pattern, registe
 
 ---
 
-## Commit Messages & Changelog
+## Commits
 
-RTK uses [Conventional Commits](https://www.conventionalcommits.org/) and [release-please](https://github.com/googleapis/release-please) to **auto-generate CHANGELOG.md, version bumps, and GitHub releases**. Never edit `CHANGELOG.md` manually — it is fully managed by release-please from your commit messages.
-
-### Commit format
-
-```
-<type>(<scope>): <short description>
-```
-
-| Type | Semver Impact | When to Use |
-|------|---------------|-------------|
-| `feat` | Minor | New features, new filters, new command support |
-| `fix` | Patch | Bug fixes, corrections |
-| `perf` | Patch | Performance improvements |
-| `refactor` | — | Code restructuring (no changelog entry) |
-| `docs` | — | Documentation only |
-| `chore` | — | Maintenance, CI, deps |
-| `feat!` / `fix!` | Major | Breaking changes (add `!` after type) |
-
-**Scope** should match the module or area: `git`, `cargo`, `gh`, `hook`, `tracking`, `cicd`, etc.
-
-### Examples
-
-```
-feat(kubectl): add pod log filtering
-fix(git): preserve merge commit messages in log filter
-perf(cargo): lazy-compile clippy regex patterns
-feat!(hook): change rewrite config format
-```
-
-These commit messages directly become CHANGELOG entries when release-please creates a release PR. Write them as if they will be read by users.
-
----
-
-## Branch Naming Convention
-
-Git branch names cannot include spaces or colons, so we use slash-prefixed names. Pick the prefix that matches your change type and follow it with an optional scope and a short, kebab-case description.
-
-| Prefix | When to Use |
-|--------|-------------|
-| `fix/` | Bug fixes, corrections, minor adjustments |
-| `feat/` | New features, new filters, new command support |
-| `chore/` | CI/CD, deps, maintenance, breaking changes |
-
-Combine the prefix with a scope if it adds clarity (e.g. `git`, `kubectl`, `filter`, `tracking`, `config`) and finish with a descriptive slug: `fix/<scope>-<description>` or `feat/<description>`.
-
-Examples:
-```
-fix/git-log-filter-drops-merge-commits
-feat/kubectl-add-pod-list-filter
-chore/release-pipeline-cleanup
-```
-
----
-
-## Pull Request Process
-
-### Scope Rules
-
-**Each PR must focus on a single feature, fix, or change.** The diff must stay in-scope with the description written by the author in the PR title and body. Out-of-scope changes (unrelated refactors, drive-by fixes, formatting of untouched files) must go in a separate PR.
-
-**For large features or refactors**, prefer multi-part PRs over one enormous PR. Split the work into logical, reviewable chunks that can each be merged independently. Examples:
-- feat(Part 1): Add data model and tests
-- feat(Part 2): Add CLI command and integration
-- feat(Part 3): Update documentation
-
-**Why**: Small, focused PRs are easier to review, safer to merge, and faster to ship. Large PRs slow down review, hide bugs, and increase merge conflict risk.
-
-
-### 1. Create Your Branch
-
-```bash
-git checkout develop
-git pull origin develop
-git checkout -b feat/scope-your-clear-description
-```
-
-Opt in once per clone so `git blame` skips the bulk-formatting commits listed in
-`.git-blame-ignore-revs` and reports whoever actually wrote each line:
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
-
-### 2. Make Your Changes
-
-**Respect the existing folder structure.** Place new files where similar files already live. Do not reorganize without prior discussion.
-
-**Keep functions short and focused.** Each function should do one thing. If it needs a comment to explain what it does, it's probably too long -- split it.
-
-**No obvious comments.** Don't comment what the code already says. Comments should explain *why*, never *what* to avoid noise.
-
-**Large command files are expected.** Command modules (`*_cmd.rs`) contain the implementation, tests, and fixture in the same file. A big file is fine when it's self-contained for one command.
-
-### 3. Add Tests
-
-Every change **must** include tests. See [Testing](#testing) below.
-
-### 4. Add Documentation
-
-Documentation updates are required for new filters, new features, and changes that affect already-documented behavior. Bug fixes and refactors typically don't need doc updates. See [Documentation](#documentation) below.
-
-### Contributor License Agreement (CLA)
-
-All contributions require signing our **Contributor License Agreement (CLA)** before being merged.
-
-By signing, you certify that:
-- You have authored 100% of the contribution, or have the necessary rights to submit it.
-- You grant **RTK AI Labs** a perpetual, worldwide, royalty-free license to use your contribution — including in commercial products such as **rtk Pro**. A contribution to the `rtk` CLI is licensed under the [Apache License 2.0](LICENSE); a contribution to `engine/` or `proxy/` is licensed under [BUSL-1.1](engine/LICENSE), as those crates are (see [`engine/CONTRIBUTING.md`](engine/CONTRIBUTING.md)).
-- If your employer has rights over your work, you have obtained their permission.
-
-**This is automatic.** When you open a Pull Request, [CLA Assistant](https://cla-assistant.io) will post a comment asking you to sign. Click the link in that comment to sign with your GitHub account. You only need to sign once.
-
-### 5. Merge into `develop`
-
-Once your work is ready, open a Pull Request targeting the **`develop`** branch.
-
-### 6. Review Process
-
-1. **Maintainer review** -- A maintainer reviews your code for quality and alignment with the project
-2. **CI/CD checks** -- Automated tests and linting must pass
-3. **Resolution** -- Address any feedback from review or CI failures
-
-### 7. Integration & Release
-
-Once merged, your changes are tested on the `develop` branch alongside other features. When the maintainer is satisfied with the state of `develop`, they release to `master` under a specific version.
-
-```
-your branch --> develop (review + CI + integration testing) --> version branch --> master (versioned release)
-```
+One logical change per commit. The message says why, and what was measured or verified (test counts, savings, the requirements suite). Filter fixes taken over from upstream rtk-ai/rtk are cherry-picked with `git cherry-pick -x`, so the upstream commit stays named.
 
 ---
 
@@ -259,7 +115,7 @@ your branch --> develop (review + CI + integration testing) --> version branch -
 
 Every change **must** include tests. We follow **TDD (Red-Green-Refactor)**: write a failing test first, implement the minimum to pass, then refactor.
 
-For how to write tests (fixtures, snapshots, token savings verification), see [docs/contributing/TECHNICAL.md — Testing](docs/contributing/TECHNICAL.md#8-testing).
+For how to write tests (fixtures, snapshots, token savings verification), see [docs/contributing/TECHNICAL.md — Testing](docs/contributing/TECHNICAL.md#7-testing).
 
 ### Test Types
 
@@ -272,13 +128,14 @@ For how to write tests (fixtures, snapshots, token savings verification), see [d
 
 ### Pre-Commit Gate (mandatory)
 
-All three must pass before any PR:
+All of these must pass before a commit:
 
 ```bash
-cargo fmt --all --check && cargo clippy --all-targets && cargo test
+cargo fmt --all --check && cargo clippy --all-targets && cargo test --all
+python3 tests/requirements/requirements.py target/release/rtk   # after cargo build --release
 ```
 
-### PR Testing Checklist
+### Testing Checklist
 
 - [ ] Unit tests added/updated for changed code
 - [ ] Snapshot tests for filters
@@ -300,25 +157,9 @@ Documentation updates are required for new filters, new features, and changes th
 | New TOML filter (`src/filters/`) | [src/filters/README.md](src/filters/README.md) if naming conventions change, [README.md](README.md) command list |
 | New rewrite pattern | `src/discover/rules.rs` — see [Adding a New Command Filter](src/cmds/README.md#adding-a-new-command-filter) |
 | Core infrastructure (`src/core/`) | [src/core/README.md](src/core/README.md), [docs/contributing/TECHNICAL.md](docs/contributing/TECHNICAL.md) if flow changes |
-| Hook system (`src/hooks/`) | [src/hooks/README.md](src/hooks/README.md), [hooks/README.md](hooks/README.md) for agent-facing docs |
+| `rtk rewrite`, trust, verify (`src/hooks/`) | [src/hooks/README.md](src/hooks/README.md) |
 | Architecture or design change | [ARCHITECTURE.md](docs/contributing/ARCHITECTURE.md), [docs/contributing/TECHNICAL.md](docs/contributing/TECHNICAL.md) |
-
-> **Note**: Do NOT edit `CHANGELOG.md` manually — it is auto-generated by [release-please](https://github.com/googleapis/release-please) from your commit messages. See [Commit Messages & Changelog](#commit-messages--changelog).
 
 **Navigation**: [CONTRIBUTING.md](CONTRIBUTING.md) (you are here) → [docs/contributing/TECHNICAL.md](docs/contributing/TECHNICAL.md) (architecture + flow) → each folder's `README.md` (implementation details).
 
 Keep documentation concise and practical -- examples over explanations.
-
----
-
-## Questions?
-
-- **Bug reports & features**: [Issues](../../issues)
-- **Discussions**: [GitHub Discussions](../../discussions)
-
-**For external contributors**: Your PR will undergo automated security review (see [SECURITY.md](SECURITY.md)). 
-This protects RTK's shell execution capabilities against injection attacks and supply chain vulnerabilities.
-
----
-
-**Thank you for contributing to rtk!**

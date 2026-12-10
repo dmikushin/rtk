@@ -1,18 +1,14 @@
-# Discover — History Analysis & Command Rewrite
+# Discover — Command Rewrite
 
-> Full rewrite pipeline diagram: [docs/contributing/TECHNICAL.md](../../docs/contributing/TECHNICAL.md#32-hook-interception-command-rewriting)
+> Full rewrite pipeline diagram: [docs/contributing/TECHNICAL.md](../../docs/contributing/TECHNICAL.md)
 
 ## What This Module Does
 
-This module has two jobs:
-
-1. **Rewrite commands** — Every LLM agent hook calls `rtk rewrite "git status"`. This module decides whether to rewrite it (`rtk git status`) or pass it through unchanged. This is the hot path — every command the LLM runs goes through here.
-
-2. **Analyze history** — `rtk discover` scans past LLM sessions to find commands that *could have been* rewritten but weren't. Same classification logic, different consumer.
+The caller runs `rtk rewrite -- "git status"` before every command. This module decides whether to rewrite it (`rtk git status`) or pass it through unchanged. This is the hot path — every command the LLM runs goes through here. The name is upstream's, from when it also scanned agent history for missed rewrites.
 
 ## How Command Rewriting Works
 
-When a hook sends `cargo fmt --all && cargo test 2>&1 | tail -20`:
+When the caller sends `cargo fmt --all && cargo test 2>&1 | tail -20`:
 
 **Tokenization** — The lexer (`lexer.rs`) turns the raw string into typed tokens. It's a single-pass state machine that understands shell quoting, escapes, redirects, and operators. This is critical because naive string splitting breaks on quoted content like `git commit -m "fix && update"`.
 
@@ -43,30 +39,15 @@ When a hook sends `cargo fmt --all && cargo test 2>&1 | tail -20`:
 
 ## Shared Lexer Toolkit
 
-`lexer.rs` is layer 1 of RTK's command parsing (raw string → quote/operator-aware tokens and words) — layer 2, already-split argv → flags/values, is `core/arg_tokenizer.rs`. It's not private to this module: `hooks/permissions.rs`, `hooks/mod.rs`, and `main.rs`'s `rtk bypass` all build on it instead of re-scanning commands themselves.
+`lexer.rs` is layer 1 of RTK's command parsing (raw string → quote/operator-aware tokens and words) — layer 2, already-split argv → flags/values, is `core/arg_tokenizer.rs`. It's not private to this module: `hooks/rewrite_cmd.rs` and `lib.rs`'s `rtk bypass` build on it instead of re-scanning commands themselves.
 
 | Function | Purpose | Used outside `discover/` by |
 |---|---|---|
 | `tokenize(cmd)` | Full shell-syntax tokens: quotes, escapes, operators, pipes, redirects, shellisms | — |
 | `tokenize_with_newlines(cmd)` | Like `tokenize`, plus a `\n` `Operator` token per unquoted newline (a lone `\r` stays glued to its word, matching real bash) | — |
-| `shell_split(cmd)` | Quote-aware split into argv-ready words (quotes stripped, escapes resolved) | `hooks/mod.rs::is_claude_hook_command`, `main.rs`'s `rtk bypass '...'` |
-| `split_for_permissions(cmd)` | Segments a compound command for the **permission gate** — deliberately the most conservative of three segmenters (see its doc comment for the full comparison table) | `hooks/permissions.rs::check_command_with_rules` |
-| `split_for_classify(cmd)` | Segments for classification only — not safe for permission/security decisions | — (`pub(crate)`; its caller `registry.rs::split_command_chain` is this module) |
-| `contains_unattestable_construct(cmd)` | True for command/process substitution, quoting the lexer reads differently from bash (`$'\''`), a heredoc or herestring whatever its delimiter, or a file-target redirect — constructs the permission gate can't decompose and must never auto-allow | `hooks/permissions.rs::check_command_with_rules` |
+| `shell_split(cmd)` | Quote-aware split into argv-ready words (quotes stripped, escapes resolved) | `lib.rs`'s `rtk bypass '...'` |
+| `contains_unattestable_construct(cmd)` | True for command/process substitution, quoting the lexer reads differently from bash (`$'\''`), a heredoc or herestring whatever its delimiter, or a file-target redirect — constructs whose output a rewrite would misdirect, so `rtk rewrite` refuses them | `hooks/rewrite_cmd.rs::run` |
 | `contains_unattestable_construct_in(cmd, dialect)` | The same check for a string whose shell is known — adds fish's `(cmd)` substitution and command-position control keywords | `registry.rs::rewrite_shell_wrapper` (fish `-c` scripts only) |
-
-The permission gate, discover/analytics classification, and rewrite each segment compound commands (`&&`, `;`, `|`, background `&`, subshells) slightly differently on purpose — the gate must never under-segment (a hidden command could evade a deny rule), while rewrite and analytics only need to reproduce or classify the command's actual shape. Don't reuse `split_for_classify` or `rewrite_compound`'s segmenting for a permission/security decision; use `split_for_permissions`.
-
-## How History Analysis Works
-
-`rtk discover` reads Claude Code JSONL session files. Each file contains `tool_use`/`tool_result` pairs for every command the LLM ran. The module:
-
-1. Extracts commands from the JSONL (via `SessionProvider` trait — currently only Claude Code)
-2. Splits compound commands using the same lexer-based tokenization
-3. Classifies each command against the same rules used for live rewriting
-4. Aggregates results: which commands could have been rewritten, estimated token savings, adoption rate
-
-The classification logic is shared between discover and rewrite — same patterns, same rules, different consumers.
 
 ## Env Prefix Handling
 
@@ -102,9 +83,6 @@ longer be read off the token list.
 `stdbuf` is deliberately not a wrapper here: it exists to make the wrapped
 command emit output incrementally, and routing through rtk buffers that output
 until the child exits, so rewriting it would remove the only reason to type it.
-The permission gate still reads past it, and past a bare `xargs`, when it
-matches deny and ask rules (`matching_readings`): recognising the command
-behind a prefix and rewriting through it are separate decisions.
 
 Wrapping also changes who receives a signal. `timeout 300 rtk cargo test`
 signals rtk rather than cargo, so `core::stream` relays SIGINT/SIGTERM to the
@@ -118,7 +96,7 @@ Add an entry to `rules.rs`. Each rule has:
 - `pattern` — regex that matches the command (used by `RegexSet` for fast matching)
 - `rtk_cmd` — the RTK command it maps to (e.g., `"rtk cargo"`)
 - `rewrite_prefixes` — command prefixes to replace (e.g., `&["cargo"]`)
-- `category`, `savings_pct` — metadata for discover reports
+- `category`, `savings_pct` — metadata about the command family
 - `subcmd_savings`, `subcmd_status` — per-subcommand overrides
 
 No other files need to change. The registry compiles the patterns at first use via `LazyLock`.

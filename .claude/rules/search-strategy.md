@@ -15,7 +15,7 @@ Never use Bash for search (`find`, `grep`, `rg`) — use dedicated tools.
 
 ```
 src/
-├── main.rs                    ← Commands enum + routing (start here for any command)
+├── lib.rs                     ← Commands enum + routing (start here for any command)
 ├── core/                      ← Shared infrastructure
 │   ├── config.rs              ← ~/.config/rtk/config.toml
 │   ├── tracking.rs            ← SQLite token metrics
@@ -24,29 +24,20 @@ src/
 │   ├── filter.rs              ← Language-aware code filtering engine
 │   ├── toml_filter.rs         ← TOML DSL filter engine
 │   ├── display_helpers.rs     ← Terminal formatting helpers
-│   ├── telemetry.rs           ← Analytics ping
-│   ├── telemetry_cmd.rs       ← rtk telemetry command
+│   ├── retriever.rs           ← Recall store (rtk recall)
+│   ├── db.rs                  ← SQLite open + migrations
 │   ├── args_utils.rs          ← Shared CLI arg parsing helpers
 │   ├── constants.rs           ← Shared constants
 │   ├── guard.rs                ← Guard-rail checks
 │   ├── runner.rs              ← Command execution runner
 │   └── stream.rs              ← Streaming output handling
-├── hooks/                     ← Hook system
-│   ├── init/                  ← rtk init command
+├── hooks/                     ← rtk rewrite, trust, verify
 │   ├── rewrite_cmd.rs         ← rtk rewrite command
-│   ├── hook_cmd.rs            ← Gemini/Copilot hook processors
-│   ├── hook_check.rs          ← Hook status detection
-│   ├── hook_audit_cmd.rs      ← rtk hook audit command
-│   ├── verify_cmd.rs          ← rtk verify command
-│   ├── trust.rs               ← Project trust/untrust
-│   ├── permissions.rs         ← Hook permission handling
-│   ├── constants.rs           ← Shared hook constants
-│   └── integrity.rs           ← SHA-256 hook verification
+│   ├── verify_cmd.rs          ← rtk verify (TOML filter tests)
+│   └── trust.rs               ← Project trust/untrust
 ├── analytics/                 ← Token savings analytics
 │   ├── gain.rs                ← rtk gain command
-│   ├── cc_economics.rs        ← Claude Code economics
-│   ├── ccusage.rs             ← ccusage data parsing
-│   └── session_cmd.rs         ← Session adoption reporting
+│   └── gain_tui.rs            ← rtk gain --watch dashboard
 ├── cmds/                      ← Command filter modules
 │   ├── git/                   ← git, gh, gt, diff
 │   ├── rust/                  ← cargo, runner (err/test)
@@ -59,8 +50,7 @@ src/
 │   ├── ruby/                  ← rake, rspec, rubocop
 │   ├── jvm/                   ← gradlew, mvn
 │   └── php/                   ← php, artisan, phpunit, phpstan, pest, paratest, ecs, pint
-├── discover/                  ← Claude Code history analysis
-├── learn/                     ← CLI correction detection
+├── discover/                  ← Rewrite rules: lexer, registry, rules
 ├── parser/                    ← Parser infrastructure
 └── filters/                   ← 62 TOML filter configs
 ```
@@ -145,15 +135,14 @@ Glob pattern="tests/fixtures/*.txt"
 
 ### Configuration issues
 
-1. `src/core/config.rs` → `RtkConfig` struct
-2. `src/hooks/init/` → `rtk init` command
-3. Config file: `~/.config/rtk/config.toml`
-4. Filter files: `~/.config/rtk/filters/` (global) or `.rtk/filters/` (project)
+1. `src/core/config.rs` → `Config` struct
+2. Config file: `~/.config/rtk/config.toml`
+3. Filter files: `~/.config/rtk/filters.toml` (global) or `.rtk/filters.toml` (project)
 
 ## TOML Filter DSL Navigation
 
 ```
-Glob pattern=".rtk/filters/*.toml"         # Project-local filters
+Glob pattern=".rtk/filters.toml"           # Project-local filters
 Glob pattern="src/core/toml_filter.rs"     # TOML filter engine
 Grep pattern="FilterRule\|FilterConfig" type="rust"
 ```
