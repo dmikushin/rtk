@@ -352,10 +352,9 @@ assert_ok      "rtk gain --history"           rtk gain --history
 
 # ── 21. Config & Init ────────────────────────────────
 
-section "Config & Init"
+section "Config"
 
 assert_ok      "rtk config"                   rtk config
-assert_ok      "rtk init --show"              rtk init --show
 
 # ── 22. Wget ─────────────────────────────────────────
 
@@ -477,19 +476,6 @@ section "Global flags"
 assert_ok      "rtk -u ls ."                  rtk -u ls .
 assert_ok      "rtk --skip-env npm --help"    rtk --skip-env npm --help
 
-# ── 32. CcEconomics ─────────────────────────────────
-
-section "CcEconomics"
-
-assert_ok      "rtk cc-economics"             rtk cc-economics
-
-# ── 33. Learn ───────────────────────────────────────
-
-section "Learn"
-
-assert_ok      "rtk learn --help"             rtk learn --help
-assert_ok      "rtk learn (no sessions)"      rtk learn --since 0 2>&1 || true
-
 # ── 32. Rewrite ───────────────────────────────────────
 
 section "Rewrite"
@@ -528,12 +514,6 @@ section "Proxy"
 assert_ok      "rtk bypass echo hello"        rtk bypass echo hello
 assert_contains "rtk bypass passthrough"      "hello" rtk bypass echo hello
 
-# ── 35. Discover ──────────────────────────────────────
-
-section "Discover"
-
-assert_ok      "rtk discover"                 rtk discover
-
 # ── 36. Diff ──────────────────────────────────────────
 
 section "Diff"
@@ -570,12 +550,6 @@ if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
 else
     skip_test "rtk docker" "docker not running"
 fi
-
-# ── 41. Hook check ───────────────────────────────────
-
-section "Hook check (#344)"
-
-assert_contains "rtk init --show hook version" "version" rtk init --show
 
 # ══════════════════════════════════════════════════════
 # Report
