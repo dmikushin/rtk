@@ -1,0 +1,1 @@
+{"tool": "rg", "argv": ["-n", "--with-filename", "--null", "-n", "-e", "pub fn", "--", "src/core/tee.rs"], "stdin": "", "stdout": "src/core/tee.rs\u00003:pub fn tee_and_hint(_raw: &str, _command: &str, _exit: i32) -> Option<String> {\nsrc/core/tee.rs\u00007:pub fn force_tee_hint(_raw: &str, _command: &str) -> Option<String> {\n", "stderr": "", "exit": 0}

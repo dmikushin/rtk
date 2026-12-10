@@ -21,6 +21,13 @@ rewrite: only compare `rtk rewrite --` answers of two binaries over a corpus.
 Each run gets a fresh HOME, XDG dirs and rtk databases, TZ=UTC, LC_ALL=C.UTF-8,
 so nothing on this machine reaches either binary; the scratch directory path
 is replaced by "$SCRATCH" before comparing.
+
+`cases/` and `rewrite_expected.jsonl` are committed: they are the recorded
+answers, so `compare --cases cases` and `rewrite --expect
+rewrite_expected.jsonl` keep checking this build against the Rust reference
+after that reference is gone. `workdir/` is the tree the corpus was recorded
+against — the cases replay from it because every external tool's output comes
+from the recording, not from the filesystem.
 """
 import argparse
 import json
@@ -156,14 +163,48 @@ def cmd_compare(a):
     sys.exit(min(bad, 255))
 
 
+def rewrite_answer(binary, cmd, env):
+    r = subprocess.run([binary, "rewrite", "--", cmd], env=env, capture_output=True,
+                       stdin=subprocess.DEVNULL)
+    return {"command": cmd, "exit": r.returncode,
+            "stdout": r.stdout.decode("utf-8", "surrogateescape")}
+
+
 def cmd_rewrite(a):
-    bad = 0
-    corpus = read_corpus(a.corpus)
+    """Compare two builds on the corpus, or record one build's answers.
+
+    `--write-expect FILE` stores this build's answer per command; `--expect FILE`
+    compares against answers recorded earlier. The file is what keeps the check
+    meaningful after the Rust reference is gone: the expectations travel with
+    the repository instead of with the oracle binary.
+    """
     env = {"PATH": os.environ["PATH"], "HOME": tempfile.mkdtemp(prefix="rtk-rw-"), "LC_ALL": "C.UTF-8"}
+    if a.write_expect:
+        corpus = read_corpus(a.corpus)
+        with open(a.write_expect, "w") as out:
+            for cmd in corpus:
+                out.write(json.dumps(rewrite_answer(a.rtk, cmd, env), ensure_ascii=False) + "\n")
+        print(f"{len(corpus)} answers written to {a.write_expect}")
+        return
+    if a.expect:
+        with open(a.expect) as f:
+            expected = [json.loads(line) for line in f if line.strip()]
+        bad = 0
+        for want in expected:
+            got = rewrite_answer(a.rtk, want["command"], env)
+            if (got["exit"], got["stdout"]) != (want["exit"], want["stdout"]):
+                bad += 1
+                print(f"DIFF {want['command']!r}: {(want['exit'], want['stdout'])!r} vs "
+                      f"{(got['exit'], got['stdout'])!r}")
+        print(f"{len(expected)} commands, {bad} differ")
+        sys.exit(min(bad, 255))
+    corpus = read_corpus(a.corpus)
+    bad = 0
     for cmd in corpus:
         outs = []
         for b in (a.rtk, a.rtk2):
-            r = subprocess.run([b, "rewrite", "--", cmd], env=env, capture_output=True, stdin=subprocess.DEVNULL)
+            r = subprocess.run([b, "rewrite", "--", cmd], env=env, capture_output=True,
+                               stdin=subprocess.DEVNULL)
             outs.append((r.returncode, r.stdout))
         if outs[0] != outs[1]:
             bad += 1
@@ -180,16 +221,18 @@ def main():
     r.add_argument("--corpus", required=True)
     r.add_argument("--cases", required=True)
     r.add_argument("--workdir", required=True)
+    w = sub.add_parser("rewrite")
+    w.add_argument("--rtk", required=True)
+    w.add_argument("--rtk2")
+    w.add_argument("--corpus")
+    w.add_argument("--write-expect")
+    w.add_argument("--expect")
     c = sub.add_parser("compare")
     c.add_argument("--rtk", required=True)
     c.add_argument("--cases", required=True)
     c.add_argument("--workdir", required=True)
     c.add_argument("--only")
     c.add_argument("-v", "--verbose", action="store_true")
-    w = sub.add_parser("rewrite")
-    w.add_argument("--rtk", required=True)
-    w.add_argument("--rtk2", required=True)
-    w.add_argument("--corpus", required=True)
     a = p.parse_args()
     {"record": cmd_record, "compare": cmd_compare, "rewrite": cmd_rewrite}[a.cmd](a)
 

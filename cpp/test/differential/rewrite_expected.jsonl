@@ -1,0 +1,545 @@
+{"command": "(\n  git status\n)", "exit": 1, "stdout": ""}
+{"command": "(( x =\nls ))", "exit": 1, "stdout": ""}
+{"command": "--", "exit": 1, "stdout": ""}
+{"command": "--help", "exit": 1, "stdout": ""}
+{"command": "./gradlew assembleDebug", "exit": 0, "stdout": "rtk gradlew assembleDebug"}
+{"command": "./gradlew build", "exit": 0, "stdout": "rtk gradlew build"}
+{"command": "./gradlew test", "exit": 0, "stdout": "rtk gradlew test"}
+{"command": "./mvnw test", "exit": 0, "stdout": "rtk mvn test"}
+{"command": "./mvnw verify", "exit": 0, "stdout": "rtk mvn verify"}
+{"command": "./vendor/bin/ecs check", "exit": 0, "stdout": "rtk ecs check"}
+{"command": "./vendor/bin/paratest", "exit": 0, "stdout": "rtk paratest"}
+{"command": "./vendor/bin/pest tests/", "exit": 0, "stdout": "rtk pest tests/"}
+{"command": "./vendor/bin/phpunit --filter EmailTest", "exit": 0, "stdout": "rtk phpunit --filter EmailTest"}
+{"command": "./vendor/bin/pint --test", "exit": 0, "stdout": "rtk pint --test"}
+{"command": "/bin/bash -c 'git status' command-name 'a b'", "exit": 0, "stdout": "/bin/bash -c 'rtk git status' command-name 'a b'"}
+{"command": "/bin/ls -la", "exit": 1, "stdout": ""}
+{"command": "/usr/bin/find .", "exit": 1, "stdout": ""}
+{"command": "/usr/bin/grep -rni pattern", "exit": 1, "stdout": ""}
+{"command": "/usr/bin/jj log", "exit": 0, "stdout": "rtk /usr/bin/jj log"}
+{"command": "/usr/bin/liquibase update", "exit": 1, "stdout": ""}
+{"command": "/usr/local/bin/git status", "exit": 1, "stdout": ""}
+{"command": "CI=1 timeout 300 cargo test", "exit": 0, "stdout": "CI=1 timeout 300 rtk cargo test"}
+{"command": "D='# shellcheck disable=SC2034'; git status", "exit": 0, "stdout": "D='# shellcheck disable=SC2034'; rtk git status"}
+{"command": "D='x shellcheck y'; echo hi", "exit": 1, "stdout": ""}
+{"command": "EDITOR='vim -u NONE' git commit", "exit": 0, "stdout": "EDITOR='vim -u NONE' rtk git commit"}
+{"command": "FOO=\"bar baz\" BAR=1 git status", "exit": 0, "stdout": "FOO=\"bar baz\" BAR=1 rtk git status"}
+{"command": "FOO=\"he said \\\"hello\\\"\" git status", "exit": 0, "stdout": "FOO=\"he said \\\"hello\\\"\" rtk git status"}
+{"command": "FOO=${X} git status", "exit": 0, "stdout": "FOO=${X} rtk git status"}
+{"command": "FOO='bar baz'qux git status", "exit": 0, "stdout": "FOO='bar baz'qux rtk git status"}
+{"command": "FOO=1 RTK_DISABLED=1 git status", "exit": 1, "stdout": ""}
+{"command": "FOO=1 cargo build", "exit": 0, "stdout": "FOO=1 rtk cargo build"}
+{"command": "FOO=1 golangci-lint --color never run ./...", "exit": 0, "stdout": "FOO=1 rtk golangci-lint --color never run ./..."}
+{"command": "FOO=1 golangci-lint --color=never run ./...", "exit": 0, "stdout": "FOO=1 rtk golangci-lint --color=never run ./..."}
+{"command": "FOO=1 sudo docker ps", "exit": 1, "stdout": ""}
+{"command": "FOO=bar jj log", "exit": 0, "stdout": "FOO=bar rtk jj log"}
+{"command": "FOO=bar noglob git status", "exit": 0, "stdout": "FOO=bar noglob rtk git status"}
+{"command": "GIT_SSH_COMMAND=\"ssh -o StrictHostKeyChecking=no\" git push", "exit": 0, "stdout": "GIT_SSH_COMMAND=\"ssh -o StrictHostKeyChecking=no\" rtk git push"}
+{"command": "GIT_SSH_COMMAND=ssh git push", "exit": 0, "stdout": "GIT_SSH_COMMAND=ssh rtk git push"}
+{"command": "GIT_SSH_COMMAND=ssh git push origin main", "exit": 0, "stdout": "GIT_SSH_COMMAND=ssh rtk git push origin main"}
+{"command": "PGPASSWORD=postgres psql -h localhost", "exit": 0, "stdout": "PGPASSWORD=postgres rtk psql -h localhost"}
+{"command": "PYTHONPATH=. uv run pytest tests/", "exit": 0, "stdout": "PYTHONPATH=. uv run rtk pytest tests/"}
+{"command": "RAILS_ENV=test bundle exec git status", "exit": 1, "stdout": ""}
+{"command": "RTK_DISABLED+=1 git status", "exit": 1, "stdout": ""}
+{"command": "RTK_DISABLED=1", "exit": 1, "stdout": ""}
+{"command": "RTK_DISABLED=1 curl https://example.com", "exit": 1, "stdout": ""}
+{"command": "RTK_DISABLED=1 git status", "exit": 1, "stdout": ""}
+{"command": "RUSTUP_TOOLCHAIN=nightly cargo --locked check", "exit": 0, "stdout": "RUSTUP_TOOLCHAIN=nightly rtk cargo --locked check"}
+{"command": "RUST_BACKTRACE=1 cargo test 2>&1 | grep FAILED && git stash", "exit": 0, "stdout": "RUST_BACKTRACE=1 cargo test 2>&1 | rtk grep FAILED && rtk git stash"}
+{"command": "RUST_BACKTRACE=1 cargo test 2>&1 | tail -50", "exit": 0, "stdout": "RUST_BACKTRACE=1 rtk cargo test 2>&1 | tail -50"}
+{"command": "RUST_LOG=debug tail -20 src/main.rs", "exit": 0, "stdout": "RUST_LOG=debug rtk read src/main.rs --tail-lines 20"}
+{"command": "SOME_VAR=1 git status", "exit": 0, "stdout": "SOME_VAR=1 rtk git status"}
+{"command": "[[ -f a &&\n-f b ]]\ngit status", "exit": 1, "stdout": ""}
+{"command": "[[ -x foo ]] &&\ngit status", "exit": 0, "stdout": "[[ -x foo ]] &&\nrtk git status"}
+{"command": "\\\ngit diff HEAD~1", "exit": 0, "stdout": "rtk git diff HEAD~1"}
+{"command": "\\\r\ngit diff HEAD~1", "exit": 0, "stdout": "rtk git diff HEAD~1"}
+{"command": "ansible-playbook x.yml", "exit": 0, "stdout": "rtk ansible-playbook x.yml"}
+{"command": "arr=(one\ngit status\ntwo)", "exit": 1, "stdout": ""}
+{"command": "ast-grep -p foo", "exit": 0, "stdout": "rtk ast-grep -p foo"}
+{"command": "aws ec2 describe-instances", "exit": 0, "stdout": "rtk aws ec2 describe-instances"}
+{"command": "aws ec2 describe-instances --region us-east-1", "exit": 0, "stdout": "rtk aws ec2 describe-instances --region us-east-1"}
+{"command": "aws s3 ls", "exit": 0, "stdout": "rtk aws s3 ls"}
+{"command": "bash -c \"git status && cargo test\" || git status", "exit": 0, "stdout": "bash -c \"rtk git status && rtk cargo test\" || rtk git status"}
+{"command": "bash -c \"head foo && grep -R bar .\"", "exit": 0, "stdout": "bash -c \"rtk read foo --head-lines 10 && rtk grep -R bar .\""}
+{"command": "bash -c 'bash -c \"git status\"'", "exit": 1, "stdout": ""}
+{"command": "bash -c 'git status $(whoami)'", "exit": 1, "stdout": ""}
+{"command": "bash -c 'git status && bash -c \"cargo test\"'", "exit": 0, "stdout": "bash -c 'rtk git status && bash -c \"cargo test\"'"}
+{"command": "bash -c 'git status' 2>&1", "exit": 0, "stdout": "bash -c 'rtk git status' 2>&1"}
+{"command": "bash -c 'git status; cargo test'", "exit": 0, "stdout": "bash -c 'rtk git status; rtk cargo test'"}
+{"command": "bin/pint", "exit": 1, "stdout": ""}
+{"command": "builtin git status", "exit": 0, "stdout": "builtin rtk git status"}
+{"command": "bun run test", "exit": 0, "stdout": "rtk bun run test"}
+{"command": "bun test", "exit": 0, "stdout": "rtk bun test"}
+{"command": "bun x tsc --noEmit", "exit": 0, "stdout": "rtk bun x tsc --noEmit"}
+{"command": "bun xtask build", "exit": 1, "stdout": ""}
+{"command": "bundle exec rake test", "exit": 0, "stdout": "rtk rake test"}
+{"command": "cargo +stable test", "exit": 0, "stdout": "rtk cargo +stable test"}
+{"command": "cargo build --release", "exit": 0, "stdout": "rtk cargo build --release"}
+{"command": "cargo check", "exit": 0, "stdout": "rtk cargo check"}
+{"command": "cargo check --all-targets", "exit": 0, "stdout": "rtk cargo check --all-targets"}
+{"command": "cargo clippy --all-targets", "exit": 0, "stdout": "rtk cargo clippy --all-targets"}
+{"command": "cargo fmt", "exit": 0, "stdout": "rtk cargo fmt"}
+{"command": "cargo fmt --all && cargo clippy && cargo test && git status", "exit": 0, "stdout": "rtk cargo fmt --all && rtk cargo clippy && rtk cargo test && rtk git status"}
+{"command": "cargo fmt --all && cargo clippy --all-targets && cargo test", "exit": 0, "stdout": "rtk cargo fmt --all && rtk cargo clippy --all-targets && rtk cargo test"}
+{"command": "cargo install rtk", "exit": 0, "stdout": "rtk cargo install rtk"}
+{"command": "cargo test", "exit": 0, "stdout": "rtk cargo test"}
+{"command": "cargo test & git status", "exit": 0, "stdout": "rtk cargo test & rtk git status"}
+{"command": "cargo test & htop", "exit": 0, "stdout": "rtk cargo test & htop"}
+{"command": "cargo test && git status", "exit": 0, "stdout": "rtk cargo test && rtk git status"}
+{"command": "cargo test && htop", "exit": 0, "stdout": "rtk cargo test && htop"}
+{"command": "cargo test &>/dev/null", "exit": 0, "stdout": "rtk cargo test &>/dev/null"}
+{"command": "cargo test 2>&1", "exit": 0, "stdout": "rtk cargo test 2>&1"}
+{"command": "cargo test 2>&1 && echo done", "exit": 0, "stdout": "rtk cargo test 2>&1 && echo done"}
+{"command": "cargo test 2>&1 | grep FAILED", "exit": 0, "stdout": "cargo test 2>&1 | rtk grep FAILED"}
+{"command": "cargo test filter::", "exit": 0, "stdout": "rtk cargo test filter::"}
+{"command": "cargo test |", "exit": 1, "stdout": ""}
+{"command": "cargo test | FOO=1 command grep FAILED", "exit": 0, "stdout": "cargo test | FOO=1 command rtk grep FAILED"}
+{"command": "cargo test | docker exec tools grep FAILED", "exit": 1, "stdout": ""}
+{"command": "cargo test | grep FAIL || git stash", "exit": 0, "stdout": "cargo test | rtk grep FAIL || rtk git stash"}
+{"command": "cargo test | grep FAILED", "exit": 0, "stdout": "cargo test | rtk grep FAILED"}
+{"command": "cargo test | grep FAILED |& wc -l", "exit": 1, "stdout": ""}
+{"command": "cargo test | head; git status", "exit": 0, "stdout": "rtk cargo test | head; rtk git status"}
+{"command": "cargo test | tail -50", "exit": 0, "stdout": "rtk cargo test | tail -50"}
+{"command": "cargo test | timeout 5 grep error", "exit": 0, "stdout": "cargo test | timeout 5 rtk grep error"}
+{"command": "cargo test | | grep FAILED", "exit": 1, "stdout": ""}
+{"command": "cargo test |&\ngrep FAILED", "exit": 1, "stdout": ""}
+{"command": "cargo test |& grep FAILED", "exit": 1, "stdout": ""}
+{"command": "cargo test |& grep FAILED && git status", "exit": 0, "stdout": "cargo test |& grep FAILED && rtk git status"}
+{"command": "cargo test || cargo build", "exit": 0, "stdout": "rtk cargo test || rtk cargo build"}
+{"command": "cat --show-all file.txt", "exit": 1, "stdout": ""}
+{"command": "cat -A file.cpp", "exit": 1, "stdout": ""}
+{"command": "cat -e file.txt", "exit": 1, "stdout": ""}
+{"command": "cat -n file.txt", "exit": 0, "stdout": "rtk read -n file.txt"}
+{"command": "cat -s file.txt", "exit": 1, "stdout": ""}
+{"command": "cat -t file.txt", "exit": 1, "stdout": ""}
+{"command": "cat -v file.txt", "exit": 1, "stdout": ""}
+{"command": "cat <<'EOF'\nfoo\nEOF", "exit": 1, "stdout": ""}
+{"command": "cat <\\\n<EOF\ngit status\nEOF", "exit": 1, "stdout": ""}
+{"command": "cat README.md", "exit": 0, "stdout": "rtk read README.md"}
+{"command": "cat a.txt b.txt", "exit": 0, "stdout": "rtk read a.txt b.txt"}
+{"command": "cat file.txt | tail -5", "exit": 1, "stdout": ""}
+{"command": "cat src/main.rs", "exit": 0, "stdout": "rtk read src/main.rs"}
+{"command": "cd /tmp", "exit": 1, "stdout": ""}
+{"command": "cd /tmp && git status\ngrep -rn foo src", "exit": 0, "stdout": "cd /tmp && rtk git status\nrtk grep -rn foo src"}
+{"command": "cd src && ls -la", "exit": 0, "stdout": "cd src && rtk ls -la"}
+{"command": "cmake --build build", "exit": 1, "stdout": ""}
+{"command": "cmd=(git diff --stat); \"${cmd[@]}\"", "exit": 1, "stdout": ""}
+{"command": "command bash -c 'git status'", "exit": 0, "stdout": "command bash -c 'rtk git status'"}
+{"command": "command git status", "exit": 0, "stdout": "command rtk git status"}
+{"command": "command timeout 300 git status", "exit": 0, "stdout": "command timeout 300 rtk git status"}
+{"command": "composer install", "exit": 0, "stdout": "rtk composer install"}
+{"command": "ctest", "exit": 0, "stdout": "rtk ctest"}
+{"command": "ctest -R smoke --output-on-failure", "exit": 0, "stdout": "rtk ctest -R smoke --output-on-failure"}
+{"command": "curl -s https://x.y/z", "exit": 0, "stdout": "rtk curl -s https://x.y/z"}
+{"command": "curl http://example.com", "exit": 0, "stdout": "rtk curl http://example.com"}
+{"command": "curl https://api.example.com", "exit": 0, "stdout": "rtk curl https://api.example.com"}
+{"command": "curl https://api.example.com/health", "exit": 0, "stdout": "rtk curl https://api.example.com/health"}
+{"command": "d='# shellcheck disable=SC2034'; git status", "exit": 0, "stdout": "d='# shellcheck disable=SC2034'; rtk git status"}
+{"command": "deno task build", "exit": 0, "stdout": "rtk deno task build"}
+{"command": "deno taskfoo", "exit": 1, "stdout": ""}
+{"command": "deno test", "exit": 0, "stdout": "rtk deno test"}
+{"command": "deno testify", "exit": 1, "stdout": ""}
+{"command": "devenv shell -- bash -c 'cargo test; git status'", "exit": 1, "stdout": ""}
+{"command": "df -h", "exit": 0, "stdout": "rtk df -h"}
+{"command": "diff file1.txt file2.txt", "exit": 0, "stdout": "rtk diff file1.txt file2.txt"}
+{"command": "direnv exec . bash -c 'git status'", "exit": 1, "stdout": ""}
+{"command": "direnv exec . git status", "exit": 1, "stdout": ""}
+{"command": "docker build -t myimage .", "exit": 0, "stdout": "rtk docker build -t myimage ."}
+{"command": "docker compose -f foo.yaml config --services", "exit": 1, "stdout": ""}
+{"command": "docker compose build", "exit": 0, "stdout": "rtk docker compose build"}
+{"command": "docker compose down", "exit": 1, "stdout": ""}
+{"command": "docker compose logs", "exit": 0, "stdout": "rtk docker compose logs"}
+{"command": "docker compose logs web", "exit": 0, "stdout": "rtk docker compose logs web"}
+{"command": "docker compose ps", "exit": 0, "stdout": "rtk docker compose ps"}
+{"command": "docker compose up -d", "exit": 1, "stdout": ""}
+{"command": "docker exec -it mycontainer bash", "exit": 0, "stdout": "rtk docker exec -it mycontainer bash"}
+{"command": "docker exec app git status", "exit": 0, "stdout": "rtk docker exec app git status"}
+{"command": "docker images", "exit": 0, "stdout": "rtk docker images"}
+{"command": "docker logs app | tail -20", "exit": 1, "stdout": ""}
+{"command": "docker ps", "exit": 0, "stdout": "rtk docker ps"}
+{"command": "docker run --rm ubuntu bash", "exit": 0, "stdout": "rtk docker run --rm ubuntu bash"}
+{"command": "done", "exit": 1, "stdout": ""}
+{"command": "dotnet build", "exit": 0, "stdout": "rtk dotnet build"}
+{"command": "dotnet builder", "exit": 1, "stdout": ""}
+{"command": "dotnet format", "exit": 1, "stdout": ""}
+{"command": "dotnet publish", "exit": 1, "stdout": ""}
+{"command": "dotnet restore --force", "exit": 0, "stdout": "rtk dotnet restore --force"}
+{"command": "dotnet run", "exit": 1, "stdout": ""}
+{"command": "dotnet test", "exit": 1, "stdout": ""}
+{"command": "du -sh *", "exit": 0, "stdout": "rtk du -sh *"}
+{"command": "echo \"${HOME}\"\ngit status", "exit": 0, "stdout": "echo \"${HOME}\"\nrtk git status"}
+{"command": "echo $'a\\tb'\ngit status", "exit": 0, "stdout": "echo $'a\\tb'\nrtk git status"}
+{"command": "echo $(\\\n(1+2))\ngit status", "exit": 1, "stdout": ""}
+{"command": "echo ${HOME}\ngit status", "exit": 0, "stdout": "echo ${HOME}\nrtk git status"}
+{"command": "echo 'a\rb'\ngit log -3", "exit": 0, "stdout": "echo 'a\rb'\nrtk git log -3"}
+{"command": "echo hello > out.txt", "exit": 1, "stdout": ""}
+{"command": "echo hello world", "exit": 1, "stdout": ""}
+{"command": "echo one\necho two", "exit": 1, "stdout": ""}
+{"command": "echo x | { cat; git log; } | grep feat", "exit": 1, "stdout": ""}
+{"command": "env", "exit": 1, "stdout": ""}
+{"command": "env FOO=1 sudo docker ps", "exit": 1, "stdout": ""}
+{"command": "eslint .", "exit": 0, "stdout": "rtk lint ."}
+{"command": "exec git status", "exit": 0, "stdout": "exec rtk git status"}
+{"command": "fd name", "exit": 1, "stdout": ""}
+{"command": "fi", "exit": 1, "stdout": ""}
+{"command": "find . -name '*.rs'", "exit": 0, "stdout": "rtk find . -name '*.rs'"}
+{"command": "find . -name '*.rs' -type f", "exit": 0, "stdout": "rtk find . -name '*.rs' -type f"}
+{"command": "find . -name '*.rs' | xargs grep 'fn run'", "exit": 1, "stdout": ""}
+{"command": "find . -name foo", "exit": 0, "stdout": "rtk find . -name foo"}
+{"command": "find . | xargs grep TODO", "exit": 1, "stdout": ""}
+{"command": "find src -type f | wc -l", "exit": 1, "stdout": ""}
+{"command": "fish -c 'git status; and cargo test'", "exit": 1, "stdout": ""}
+{"command": "fish -c 'git status; cargo test'", "exit": 0, "stdout": "fish -c 'rtk git status; rtk cargo test'"}
+{"command": "foo() {\n  git status\n}", "exit": 1, "stdout": ""}
+{"command": "foo=bar git status", "exit": 0, "stdout": "foo=bar rtk git status"}
+{"command": "foobar git status", "exit": 1, "stdout": ""}
+{"command": "for f in *.rs; do echo $f; done", "exit": 1, "stdout": ""}
+{"command": "for f in a b; do\n  grep -n foo $f\ndone", "exit": 1, "stdout": ""}
+{"command": "frobnicate xyz", "exit": 1, "stdout": ""}
+{"command": "gh api repos/owner/repo --jq '.name'", "exit": 1, "stdout": ""}
+{"command": "gh issue list", "exit": 0, "stdout": "rtk gh issue list"}
+{"command": "gh pr list", "exit": 0, "stdout": "rtk gh pr list"}
+{"command": "gh pr list --json number --jq '.[].number'", "exit": 1, "stdout": ""}
+{"command": "gh pr list --json number,title", "exit": 1, "stdout": ""}
+{"command": "gh pr view 42 --template '{{.title}}'", "exit": 1, "stdout": ""}
+{"command": "gh release list", "exit": 0, "stdout": "rtk gh release list"}
+{"command": "git --git-dir /tmp/.git status", "exit": 0, "stdout": "rtk git --git-dir /tmp/.git status"}
+{"command": "git --no-pager log -5", "exit": 0, "stdout": "rtk git --no-pager log -5"}
+{"command": "git -C /home/user/project diff --name-only", "exit": 0, "stdout": "rtk git -C /home/user/project diff --name-only"}
+{"command": "git -C /path/to/repo status", "exit": 0, "stdout": "rtk git -C /path/to/repo status"}
+{"command": "git -C /tmp status", "exit": 0, "stdout": "rtk git -C /tmp status"}
+{"command": "git -C /tmp/myrepo log --oneline -5", "exit": 0, "stdout": "rtk git -C /tmp/myrepo log --oneline -5"}
+{"command": "git \\\n    diff HEAD~1", "exit": 0, "stdout": "rtk git diff HEAD~1"}
+{"command": "git add . && cargo test", "exit": 0, "stdout": "rtk git add . && rtk cargo test"}
+{"command": "git checkout main", "exit": 0, "stdout": "rtk git checkout main"}
+{"command": "git commit -m \"it's fixed\" 2>&1", "exit": 0, "stdout": "rtk git commit -m \"it's fixed\" 2>&1"}
+{"command": "git commit -m \"subject\ngit status", "exit": 1, "stdout": ""}
+{"command": "git commit -m \"subject\ngit status in body\"", "exit": 0, "stdout": "rtk git commit -m \"subject\ngit status in body\""}
+{"command": "git commit -m 'multi\nline\nmessage'", "exit": 0, "stdout": "rtk git commit -m 'multi\nline\nmessage'"}
+{"command": "git commit -m 'subject\rin body'", "exit": 0, "stdout": "rtk git commit -m 'subject\rin body'"}
+{"command": "git diff --cached", "exit": 0, "stdout": "rtk git diff --cached"}
+{"command": "git diff HEAD~1", "exit": 0, "stdout": "rtk git diff HEAD~1"}
+{"command": "git diff \\\nHEAD~1", "exit": 0, "stdout": "rtk git diff HEAD~1"}
+{"command": "git diff | cat", "exit": 0, "stdout": "rtk git diff | cat"}
+{"command": "git diff | head -20", "exit": 0, "stdout": "rtk git diff | head -20"}
+{"command": "git log $(git rev-parse HEAD~1)", "exit": 1, "stdout": ""}
+{"command": "git log --oneline | grep fix", "exit": 0, "stdout": "git log --oneline | rtk grep fix"}
+{"command": "git log -10", "exit": 0, "stdout": "rtk git log -10"}
+{"command": "git log -10 | grep feat", "exit": 0, "stdout": "git log -10 | rtk grep feat"}
+{"command": "git log -20", "exit": 0, "stdout": "rtk git log -20"}
+{"command": "git log -3\ngit status # don't\nrm -rf /tmp/x", "exit": 1, "stdout": ""}
+{"command": "git log |\ngrep -f patterns.txt", "exit": 1, "stdout": ""}
+{"command": "git log |\ngrep feat", "exit": 0, "stdout": "git log |\nrtk grep feat"}
+{"command": "git log | # keep pipeline\ngrep -f patterns.txt", "exit": 1, "stdout": ""}
+{"command": "git log | /usr/bin/tail -5", "exit": 1, "stdout": ""}
+{"command": "git log | FOO=1 tail -5", "exit": 1, "stdout": ""}
+{"command": "git log | cat > file.txt", "exit": 1, "stdout": ""}
+{"command": "git log | grep feat", "exit": 0, "stdout": "git log | rtk grep feat"}
+{"command": "git log | grep feat | wc -l", "exit": 1, "stdout": ""}
+{"command": "git log | head -20 | tail -5", "exit": 0, "stdout": "rtk git log | head -20 | tail -5"}
+{"command": "git log | head -5 && git stash", "exit": 0, "stdout": "rtk git log | head -5 && rtk git stash"}
+{"command": "git log | head | tail && git status", "exit": 0, "stdout": "rtk git log | head | tail && rtk git status"}
+{"command": "git log | head | wc -l", "exit": 1, "stdout": ""}
+{"command": "git log | tail -5", "exit": 0, "stdout": "rtk git log | tail -5"}
+{"command": "git log | tail -5 && git status", "exit": 0, "stdout": "rtk git log | tail -5 && rtk git status"}
+{"command": "git log | tail -5 2>&1", "exit": 0, "stdout": "rtk git log | tail -5 2>&1"}
+{"command": "git log | tail -5 2>/dev/null", "exit": 0, "stdout": "rtk git log | tail -5 2>/dev/null"}
+{"command": "git log | tail -5 > out.txt", "exit": 1, "stdout": ""}
+{"command": "git log | tail -n 20", "exit": 0, "stdout": "rtk git log | tail -n 20"}
+{"command": "git log | tail | xargs echo", "exit": 1, "stdout": ""}
+{"command": "git log |# keep pipeline\ngrep -f patterns.txt", "exit": 1, "stdout": ""}
+{"command": "git log |& tail -5", "exit": 1, "stdout": ""}
+{"command": "git push origin main", "exit": 0, "stdout": "rtk git push origin main"}
+{"command": "git status", "exit": 0, "stdout": "rtk git status"}
+{"command": "git status\n\n# check history\n  git log -3", "exit": 0, "stdout": "rtk git status\n\n# check history\n  rtk git log -3"}
+{"command": "git status\n[[\n-f a ]]", "exit": 1, "stdout": ""}
+{"command": "git status\ncat <<EOF\nhello\nEOF", "exit": 1, "stdout": ""}
+{"command": "git status\ngit log --oneline -3", "exit": 0, "stdout": "rtk git status\nrtk git log --oneline -3"}
+{"command": "git status\r\ngit log -3", "exit": 0, "stdout": "rtk git status\r\nrtk git log -3"}
+{"command": "git status\rgit log\ngit diff", "exit": 0, "stdout": "rtk git status\rgit log\nrtk git diff"}
+{"command": "git status \"a b\"", "exit": 0, "stdout": "rtk git status \"a b\""}
+{"command": "git status # don't\nrm -rf /tmp/x", "exit": 1, "stdout": ""}
+{"command": "git status # isn't it what's expected\ngit log -3", "exit": 0, "stdout": "rtk git status # isn't it what's expected\nrtk git log -3"}
+{"command": "git status &&\n\ngit log -3", "exit": 0, "stdout": "rtk git status &&\n\nrtk git log -3"}
+{"command": "git status &&\n# note\ngit log -3", "exit": 1, "stdout": ""}
+{"command": "git status &&\ngit log -3", "exit": 0, "stdout": "rtk git status &&\nrtk git log -3"}
+{"command": "git status && # continue\ngit log -3", "exit": 1, "stdout": ""}
+{"command": "git status && cargo test", "exit": 0, "stdout": "rtk git status && rtk cargo test"}
+{"command": "git status && cargo test | grep FAIL", "exit": 0, "stdout": "rtk git status && cargo test | rtk grep FAIL"}
+{"command": "git status && curl https://api.example.com", "exit": 0, "stdout": "rtk git status && rtk curl https://api.example.com"}
+{"command": "git status 2>&-", "exit": 0, "stdout": "rtk git status 2>&-"}
+{"command": "git status 2>&1 >/dev/null", "exit": 0, "stdout": "rtk git status 2>&1 >/dev/null"}
+{"command": "git status 2>/dev/null", "exit": 0, "stdout": "rtk git status 2>/dev/null"}
+{"command": "git status; cargo test", "exit": 0, "stdout": "rtk git status; rtk cargo test"}
+{"command": "glab ci list", "exit": 0, "stdout": "rtk glab ci list"}
+{"command": "glab ci status", "exit": 0, "stdout": "rtk glab ci status"}
+{"command": "glab mr list", "exit": 0, "stdout": "rtk glab mr list"}
+{"command": "glab release list", "exit": 0, "stdout": "rtk glab release list"}
+{"command": "go build ./...", "exit": 0, "stdout": "rtk go build ./..."}
+{"command": "go test ./...", "exit": 0, "stdout": "rtk go test ./..."}
+{"command": "go vet ./...", "exit": 0, "stdout": "rtk go vet ./..."}
+{"command": "golangci-lint", "exit": 1, "stdout": ""}
+{"command": "golangci-lint \"run\" ./...", "exit": 1, "stdout": ""}
+{"command": "golangci-lint --color never run ./...", "exit": 0, "stdout": "rtk golangci-lint --color never run ./..."}
+{"command": "golangci-lint --color=never run ./...", "exit": 0, "stdout": "rtk golangci-lint --color=never run ./..."}
+{"command": "golangci-lint --config \"a path/x.yml\" run ./...", "exit": 0, "stdout": "rtk golangci-lint --config \"a path/x.yml\" run ./..."}
+{"command": "golangci-lint --config *.yml run ./...", "exit": 0, "stdout": "rtk golangci-lint --config *.yml run ./..."}
+{"command": "golangci-lint --config=foo.yml run ./...", "exit": 0, "stdout": "rtk golangci-lint --config=foo.yml run ./..."}
+{"command": "golangci-lint -v run ./...", "exit": 0, "stdout": "rtk golangci-lint -v run ./..."}
+{"command": "golangci-lint run", "exit": 0, "stdout": "rtk golangci-lint run"}
+{"command": "golangci-lint run ./...", "exit": 0, "stdout": "rtk golangci-lint run ./..."}
+{"command": "golangci-lint version", "exit": 1, "stdout": ""}
+{"command": "gradle build", "exit": 0, "stdout": "rtk gradlew build"}
+{"command": "gradlew build", "exit": 0, "stdout": "rtk gradlew build"}
+{"command": "gradlew.bat clean", "exit": 0, "stdout": "rtk gradlew clean"}
+{"command": "grep -e -l src | tail -3", "exit": 0, "stdout": "rtk grep -e -l src | tail -3"}
+{"command": "grep -f patterns.txt input.txt | cat", "exit": 1, "stdout": ""}
+{"command": "grep -r foo . | wc -l", "exit": 1, "stdout": ""}
+{"command": "grep -rlc foo src | tail -3", "exit": 0, "stdout": "rtk grep -rlc foo src | tail -3"}
+{"command": "grep -rn foo src", "exit": 0, "stdout": "rtk grep -rn foo src"}
+{"command": "grep -rn foo src\ngit status &&\ngit log -3", "exit": 0, "stdout": "rtk grep -rn foo src\nrtk git status &&\nrtk git log -3"}
+{"command": "grep foo src/main.rs | head -5", "exit": 0, "stdout": "rtk grep foo src/main.rs | head -5"}
+{"command": "gt log", "exit": 0, "stdout": "rtk gt log"}
+{"command": "head --lines 50 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --head-lines 50"}
+{"command": "head --lines=50 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --head-lines 50"}
+{"command": "head --lines=50 src/main.rs src/lib.rs", "exit": 1, "stdout": ""}
+{"command": "head -20 file.txt | tail -5", "exit": 1, "stdout": ""}
+{"command": "head -20 src/main.rs", "exit": 0, "stdout": "rtk read src/main.rs --head-lines 20"}
+{"command": "head -3 /tmp/a /tmp/b /tmp/c", "exit": 1, "stdout": ""}
+{"command": "head -50 file.txt", "exit": 0, "stdout": "rtk read file.txt --head-lines 50"}
+{"command": "head -c 10 f.bin", "exit": 1, "stdout": ""}
+{"command": "head -c 100 src/main.rs", "exit": 1, "stdout": ""}
+{"command": "head -n 1 a > b", "exit": 1, "stdout": ""}
+{"command": "head -n 1 a&b", "exit": 0, "stdout": "rtk read a --head-lines 1&b"}
+{"command": "head -n 1 a>b", "exit": 1, "stdout": ""}
+{"command": "head -n 1 f;rm", "exit": 0, "stdout": "rtk read f --head-lines 1;rm"}
+{"command": "head -n 50 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --head-lines 50"}
+{"command": "head a.txt b.txt", "exit": 1, "stdout": ""}
+{"command": "head src/main.rs", "exit": 0, "stdout": "rtk read src/main.rs --head-lines 10"}
+{"command": "helm list", "exit": 0, "stdout": "rtk helm list"}
+{"command": "htop", "exit": 1, "stdout": ""}
+{"command": "htop && top", "exit": 1, "stdout": ""}
+{"command": "htop -d 10", "exit": 1, "stdout": ""}
+{"command": "if [ -d src ]; then\n  git status\nfi", "exit": 1, "stdout": ""}
+{"command": "jest", "exit": 0, "stdout": "rtk jest"}
+{"command": "jj diff && jq .", "exit": 0, "stdout": "jj diff && rtk jq ."}
+{"command": "jj log", "exit": 0, "stdout": "rtk jj log"}
+{"command": "jj log && jq .", "exit": 0, "stdout": "rtk jj log && rtk jq ."}
+{"command": "jj log 2>&1", "exit": 0, "stdout": "rtk jj log 2>&1"}
+{"command": "jj log | grep change", "exit": 0, "stdout": "jj log | rtk grep change"}
+{"command": "journalctl -u foo", "exit": 1, "stdout": ""}
+{"command": "jq .", "exit": 0, "stdout": "rtk jq ."}
+{"command": "jq . x.json", "exit": 0, "stdout": "rtk jq . x.json"}
+{"command": "just build", "exit": 0, "stdout": "rtk just build"}
+{"command": "kubectl apply -f deploy.yaml", "exit": 0, "stdout": "rtk kubectl apply -f deploy.yaml"}
+{"command": "kubectl describe pod mypod", "exit": 0, "stdout": "rtk kubectl describe pod mypod"}
+{"command": "kubectl get pods", "exit": 0, "stdout": "rtk kubectl get pods"}
+{"command": "kubectl logs pod", "exit": 0, "stdout": "rtk kubectl logs pod"}
+{"command": "ls", "exit": 0, "stdout": "rtk ls"}
+{"command": "ls -la", "exit": 0, "stdout": "rtk ls -la"}
+{"command": "ls | head -5", "exit": 0, "stdout": "rtk ls | head -5"}
+{"command": "make -j8", "exit": 0, "stdout": "rtk make -j8"}
+{"command": "mvn", "exit": 1, "stdout": ""}
+{"command": "mvn --version", "exit": 1, "stdout": ""}
+{"command": "mvn -B -DskipTests=false clean install", "exit": 0, "stdout": "rtk mvn -B -DskipTests=false clean install"}
+{"command": "mvn -B clean install", "exit": 0, "stdout": "rtk mvn -B clean install"}
+{"command": "mvn clean", "exit": 1, "stdout": ""}
+{"command": "mvn dependency:tree", "exit": 1, "stdout": ""}
+{"command": "mvn integration-test", "exit": 0, "stdout": "rtk mvn integration-test"}
+{"command": "mvn package", "exit": 0, "stdout": "rtk mvn package"}
+{"command": "mvn site", "exit": 1, "stdout": ""}
+{"command": "mvn test", "exit": 0, "stdout": "rtk mvn test"}
+{"command": "mvnd clean install", "exit": 0, "stdout": "rtk mvnd clean install"}
+{"command": "mvnd test", "exit": 0, "stdout": "rtk mvnd test"}
+{"command": "mvnd.cmd clean install", "exit": 0, "stdout": "rtk mvnd clean install"}
+{"command": "mvnd.cmd package", "exit": 0, "stdout": "rtk mvnd package"}
+{"command": "mvnw.cmd package", "exit": 0, "stdout": "rtk mvn package"}
+{"command": "mypy src", "exit": 0, "stdout": "rtk mypy src"}
+{"command": "mypy src/", "exit": 0, "stdout": "rtk mypy src/"}
+{"command": "next build", "exit": 0, "stdout": "rtk next"}
+{"command": "ng build", "exit": 0, "stdout": "rtk ng build"}
+{"command": "nice --unknown cargo test", "exit": 1, "stdout": ""}
+{"command": "nice -n 10 timeout 300 cargo test", "exit": 0, "stdout": "nice -n 10 timeout 300 rtk cargo test"}
+{"command": "nix build", "exit": 1, "stdout": ""}
+{"command": "nix search nixpkgs hello", "exit": 0, "stdout": "rtk nix search nixpkgs hello"}
+{"command": "nocorrect git status", "exit": 0, "stdout": "nocorrect rtk git status"}
+{"command": "noglob git status", "exit": 0, "stdout": "noglob rtk git status"}
+{"command": "noglob shadowenv exec -- git status", "exit": 1, "stdout": ""}
+{"command": "noglob unknown_cmd --flag", "exit": 1, "stdout": ""}
+{"command": "nohup /opt/tools/jj log", "exit": 0, "stdout": "nohup rtk /opt/tools/jj log"}
+{"command": "npm exec vitest", "exit": 0, "stdout": "rtk vitest"}
+{"command": "npm run build", "exit": 0, "stdout": "rtk npm run build"}
+{"command": "npm run dev | head -5", "exit": 1, "stdout": ""}
+{"command": "npm run test", "exit": 0, "stdout": "rtk npm run test"}
+{"command": "npm test", "exit": 1, "stdout": ""}
+{"command": "npx biome check .", "exit": 0, "stdout": "rtk lint check ."}
+{"command": "npx eslint .", "exit": 0, "stdout": "rtk lint ."}
+{"command": "npx svgo", "exit": 0, "stdout": "rtk npx svgo"}
+{"command": "npx tsc --noEmit", "exit": 0, "stdout": "rtk tsc --noEmit"}
+{"command": "oc get pods", "exit": 0, "stdout": "rtk oc get pods"}
+{"command": "php artisan migrate", "exit": 0, "stdout": "rtk php artisan migrate"}
+{"command": "php artisan test", "exit": 0, "stdout": "rtk php artisan test"}
+{"command": "php run-tests.php", "exit": 0, "stdout": "rtk phpt"}
+{"command": "php run-tests.php Zend/tests/", "exit": 0, "stdout": "rtk phpt Zend/tests/"}
+{"command": "php run-tests.php Zend/tests/67468.phpt", "exit": 0, "stdout": "rtk phpt Zend/tests/67468.phpt"}
+{"command": "php vendor/bin/phpstan analyse", "exit": 0, "stdout": "rtk phpstan analyse"}
+{"command": "php vendor/bin/phpstan analyse src", "exit": 0, "stdout": "rtk phpstan analyse src"}
+{"command": "php vendor/bin/phpunit tests/", "exit": 0, "stdout": "rtk phpunit tests/"}
+{"command": "php vendor/bin/pint", "exit": 1, "stdout": ""}
+{"command": "phpstan --version", "exit": 1, "stdout": ""}
+{"command": "phpstan analyse", "exit": 0, "stdout": "rtk phpstan analyse"}
+{"command": "phpstan analyse --level=9", "exit": 0, "stdout": "rtk phpstan analyse --level=9"}
+{"command": "phpstan clear-result-cache", "exit": 1, "stdout": ""}
+{"command": "phpstan list", "exit": 1, "stdout": ""}
+{"command": "phpunit", "exit": 0, "stdout": "rtk phpunit"}
+{"command": "phpunit tests/", "exit": 0, "stdout": "rtk phpunit tests/"}
+{"command": "ping 127.0.0.1 | head -5", "exit": 1, "stdout": ""}
+{"command": "pip install -r requirements.txt", "exit": 0, "stdout": "rtk pip install -r requirements.txt"}
+{"command": "pip list", "exit": 0, "stdout": "rtk pip list"}
+{"command": "pip outdated", "exit": 0, "stdout": "rtk pip outdated"}
+{"command": "pip show flask", "exit": 0, "stdout": "rtk pip show flask"}
+{"command": "playwright test", "exit": 0, "stdout": "rtk playwright test"}
+{"command": "pnpm  -r  install", "exit": 0, "stdout": "rtk pnpm -r  install"}
+{"command": "pnpm --filter @app", "exit": 1, "stdout": ""}
+{"command": "pnpm --filter @app install", "exit": 0, "stdout": "rtk pnpm --filter @app install"}
+{"command": "pnpm --filter=@app install", "exit": 0, "stdout": "rtk pnpm --filter=@app install"}
+{"command": "pnpm -F @app install", "exit": 0, "stdout": "rtk pnpm -F @app install"}
+{"command": "pnpm -r --filter @app list", "exit": 0, "stdout": "rtk pnpm -r --filter @app list"}
+{"command": "pnpm -r install", "exit": 0, "stdout": "rtk pnpm -r install"}
+{"command": "pnpm -r lint", "exit": 1, "stdout": ""}
+{"command": "pnpm -w install", "exit": 0, "stdout": "rtk pnpm -w install"}
+{"command": "pnpm -x build", "exit": 1, "stdout": ""}
+{"command": "pnpm -x install", "exit": 1, "stdout": ""}
+{"command": "pnpm build", "exit": 1, "stdout": ""}
+{"command": "pnpm install", "exit": 0, "stdout": "rtk pnpm install"}
+{"command": "pnpm run build", "exit": 0, "stdout": "rtk pnpm run build"}
+{"command": "poetry run pytest", "exit": 1, "stdout": ""}
+{"command": "prettier --check .", "exit": 0, "stdout": "rtk prettier --check ."}
+{"command": "printf 'src/main.rs\\n' | grep -f /dev/null src/main.rs", "exit": 1, "stdout": ""}
+{"command": "printf 'src/main.rs\\n' | rg --file=/dev/null src/main.rs", "exit": 1, "stdout": ""}
+{"command": "prisma migrate dev", "exit": 0, "stdout": "rtk prisma migrate dev"}
+{"command": "ps aux", "exit": 0, "stdout": "rtk ps aux"}
+{"command": "ps aux > ps.txt", "exit": 1, "stdout": ""}
+{"command": "psql -U postgres", "exit": 0, "stdout": "rtk psql -U postgres"}
+{"command": "psql -U postgres -d mydb", "exit": 0, "stdout": "rtk psql -U postgres -d mydb"}
+{"command": "psql -c 'select 1'", "exit": 0, "stdout": "rtk psql -c 'select 1'"}
+{"command": "psql postgres://localhost/mydb", "exit": 0, "stdout": "rtk psql postgres://localhost/mydb"}
+{"command": "pytest -q", "exit": 0, "stdout": "rtk pytest -q"}
+{"command": "pytest tests/", "exit": 0, "stdout": "rtk pytest tests/"}
+{"command": "pytest | tail -20", "exit": 0, "stdout": "rtk pytest | tail -20"}
+{"command": "python -m pytest -x tests/", "exit": 0, "stdout": "rtk pytest -x tests/"}
+{"command": "python -m pytest tests/", "exit": 0, "stdout": "rtk pytest tests/"}
+{"command": "python3 -m mypy --strict", "exit": 0, "stdout": "rtk mypy --strict"}
+{"command": "python3 -m pytest tests/", "exit": 0, "stdout": "rtk pytest tests/"}
+{"command": "rg \"fn main\"", "exit": 0, "stdout": "rtk rg \"fn main\""}
+{"command": "rg --file=patterns.txt input.txt | cat", "exit": 1, "stdout": ""}
+{"command": "rg -n pattern src", "exit": 0, "stdout": "rtk rg -n pattern src"}
+{"command": "rg TODO", "exit": 0, "stdout": "rtk rg TODO"}
+{"command": "rspec", "exit": 0, "stdout": "rtk rspec"}
+{"command": "rtk git add . && cargo test", "exit": 0, "stdout": "rtk git add . && rtk cargo test"}
+{"command": "rtk git log | tail -5", "exit": 1, "stdout": ""}
+{"command": "rtk git status", "exit": 0, "stdout": "rtk git status"}
+{"command": "rtk git status\necho done", "exit": 1, "stdout": ""}
+{"command": "rtk git status\ngit log -3", "exit": 0, "stdout": "rtk git status\nrtk git log -3"}
+{"command": "rubocop", "exit": 0, "stdout": "rtk rubocop"}
+{"command": "ruff check .", "exit": 0, "stdout": "rtk ruff check ."}
+{"command": "ruff format src/", "exit": 0, "stdout": "rtk ruff format src/"}
+{"command": "sbt \"test:compile\"", "exit": 1, "stdout": ""}
+{"command": "sbt \"testOnly *MySpec -- -z foo\"", "exit": 0, "stdout": "rtk sbt \"testOnly *MySpec -- -z foo\""}
+{"command": "sbt \"testOnly com.example.MySpec\"", "exit": 0, "stdout": "rtk sbt \"testOnly com.example.MySpec\""}
+{"command": "sbt test", "exit": 0, "stdout": "rtk sbt test"}
+{"command": "sbt testOnly com.example.MySpec", "exit": 0, "stdout": "rtk sbt testOnly com.example.MySpec"}
+{"command": "sbt testQuick", "exit": 0, "stdout": "rtk sbt testQuick"}
+{"command": "sbt testify", "exit": 1, "stdout": ""}
+{"command": "sh\t-c\t'git status'\tname", "exit": 0, "stdout": "sh\t-c\t'rtk git status'\tname"}
+{"command": "shadowenv exec --", "exit": 1, "stdout": ""}
+{"command": "shadowenv exec -- cargo test", "exit": 1, "stdout": ""}
+{"command": "shadowenv exec -- git status", "exit": 1, "stdout": ""}
+{"command": "shadowenv exec -- git status && shadowenv exec -- cargo test", "exit": 1, "stdout": ""}
+{"command": "shadowenv exec -- htop", "exit": 1, "stdout": ""}
+{"command": "sort -o out.txt in.txt", "exit": 1, "stdout": ""}
+{"command": "sqlfluff lint", "exit": 0, "stdout": "rtk sqlfluff lint"}
+{"command": "sqlfluff lint models/", "exit": 0, "stdout": "rtk sqlfluff lint models/"}
+{"command": "stdbuf -oL cargo test", "exit": 1, "stdout": ""}
+{"command": "sudo", "exit": 1, "stdout": ""}
+{"command": "sudo -u root docker ps", "exit": 1, "stdout": ""}
+{"command": "sudo bash -c 'git status'", "exit": 1, "stdout": ""}
+{"command": "sudo docker ps", "exit": 1, "stdout": ""}
+{"command": "sudo git status", "exit": 1, "stdout": ""}
+{"command": "sudo ls", "exit": 1, "stdout": ""}
+{"command": "sudo noglob git status", "exit": 1, "stdout": ""}
+{"command": "sudoedit /etc/hosts", "exit": 1, "stdout": ""}
+{"command": "swift test", "exit": 0, "stdout": "rtk swift test"}
+{"command": "swift test --parallel", "exit": 0, "stdout": "rtk swift test --parallel"}
+{"command": "systemctl status foo", "exit": 0, "stdout": "rtk systemctl status foo"}
+{"command": "tail --lines 7 a.log b.log", "exit": 1, "stdout": ""}
+{"command": "tail --lines 7 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --tail-lines 7"}
+{"command": "tail --lines=7 a.log b.log", "exit": 1, "stdout": ""}
+{"command": "tail --lines=7 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --tail-lines 7"}
+{"command": "tail -20 a.log b.log", "exit": 1, "stdout": ""}
+{"command": "tail -20 file.txt | head -5", "exit": 1, "stdout": ""}
+{"command": "tail -20 src/main.rs", "exit": 0, "stdout": "rtk read src/main.rs --tail-lines 20"}
+{"command": "tail -c 100 src/main.rs", "exit": 1, "stdout": ""}
+{"command": "tail -f log", "exit": 1, "stdout": ""}
+{"command": "tail -n 1 a>b", "exit": 1, "stdout": ""}
+{"command": "tail -n 12 a.log b.log c.log", "exit": 1, "stdout": ""}
+{"command": "tail -n 12 src/lib.rs", "exit": 0, "stdout": "rtk read src/lib.rs --tail-lines 12"}
+{"command": "tail src/main.rs", "exit": 1, "stdout": ""}
+{"command": "terraform plan", "exit": 0, "stdout": "rtk terraform plan"}
+{"command": "terraform plan | head -40", "exit": 0, "stdout": "rtk terraform plan | head -40"}
+{"command": "time", "exit": 1, "stdout": ""}
+{"command": "time cargo test", "exit": 0, "stdout": "time rtk cargo test"}
+{"command": "timeout --unknown 300 cargo test", "exit": 1, "stdout": ""}
+{"command": "timeout -k 5s", "exit": 1, "stdout": ""}
+{"command": "timeout 300", "exit": 1, "stdout": ""}
+{"command": "timeout 300 cargo test", "exit": 0, "stdout": "timeout 300 rtk cargo test"}
+{"command": "timeout 300 cargo test && time git status", "exit": 0, "stdout": "timeout 300 rtk cargo test && time rtk git status"}
+{"command": "timeout 300 git log | head -5", "exit": 0, "stdout": "timeout 300 rtk git log | head -5"}
+{"command": "timeout 300 mycustombinary --flag", "exit": 1, "stdout": ""}
+{"command": "timeout 300 rtk cargo test", "exit": 1, "stdout": ""}
+{"command": "timeout 5 /usr/bin/jj log", "exit": 0, "stdout": "timeout 5 rtk /usr/bin/jj log"}
+{"command": "timeout rtk cargo test", "exit": 1, "stdout": ""}
+{"command": "tree src", "exit": 0, "stdout": "rtk tree src"}
+{"command": "tree src/", "exit": 0, "stdout": "rtk tree src/"}
+{"command": "tsc", "exit": 0, "stdout": "rtk tsc"}
+{"command": "unknowncmd | tail -5", "exit": 1, "stdout": ""}
+{"command": "uv pip list", "exit": 0, "stdout": "rtk pip list"}
+{"command": "uv run --module pytest -q", "exit": 0, "stdout": "rtk uv run --module pytest -q"}
+{"command": "uv run --unknown pytest tests/", "exit": 0, "stdout": "rtk uv run --unknown pytest tests/"}
+{"command": "uv run -m pytest -q", "exit": 0, "stdout": "rtk uv run -m pytest -q"}
+{"command": "uv run bash -c 'FOO=1 pytest'", "exit": 0, "stdout": "uv run bash -c 'FOO=1 rtk pytest'"}
+{"command": "uv run bash -c 'RTK_DISABLED=1 git status'", "exit": 1, "stdout": ""}
+{"command": "uv run bash -c 'bash -c \"RTK_DISABLED=1 git status\"'", "exit": 1, "stdout": ""}
+{"command": "uv run bash -c 'bash -c \"pytest\"'", "exit": 0, "stdout": "rtk uv run bash -c 'bash -c \"pytest\"'"}
+{"command": "uv run bash -c 'echo hi | head -1; pytest'", "exit": 0, "stdout": "uv run bash -c 'echo hi | head -1; rtk pytest'"}
+{"command": "uv run bash -c 'echo hi; pytest'", "exit": 0, "stdout": "uv run bash -c 'echo hi; rtk pytest'"}
+{"command": "uv run bash -c 'pytest && git status'", "exit": 0, "stdout": "uv run bash -c 'rtk pytest && rtk git status'"}
+{"command": "uv run bash -c 'pytest'", "exit": 0, "stdout": "uv run bash -c 'rtk pytest'"}
+{"command": "uv run bash -c 'python script.py'", "exit": 0, "stdout": "rtk uv run bash -c 'python script.py'"}
+{"command": "uv run bash -c 'timeout 5 pytest -q'", "exit": 0, "stdout": "uv run bash -c 'timeout 5 rtk pytest -q'"}
+{"command": "uv run cat src/main.rs", "exit": 0, "stdout": "uv run rtk read src/main.rs"}
+{"command": "uv run head -20 src/main.rs", "exit": 0, "stdout": "uv run rtk read src/main.rs --head-lines 20"}
+{"command": "uv run pytest", "exit": 0, "stdout": "uv run rtk pytest"}
+{"command": "uv run pytest tests/", "exit": 0, "stdout": "uv run rtk pytest tests/"}
+{"command": "uv run python -m pytest -q", "exit": 0, "stdout": "uv run rtk pytest -q"}
+{"command": "uv run ruff check .", "exit": 0, "stdout": "uv run rtk ruff check ."}
+{"command": "uv run sh -c \"FOO=1 RTK_DISABLED=1 git status\"", "exit": 1, "stdout": ""}
+{"command": "vendor/bin/pest tests/", "exit": 0, "stdout": "rtk pest tests/"}
+{"command": "vendor/bin/phpstan analyse src/", "exit": 0, "stdout": "rtk phpstan analyse src/"}
+{"command": "vendor/bin/phpunit --filter EmailTest", "exit": 0, "stdout": "rtk phpunit --filter EmailTest"}
+{"command": "vendor/bin/pint --test", "exit": 0, "stdout": "rtk pint --test"}
+{"command": "vitest run", "exit": 0, "stdout": "rtk vitest"}
+{"command": "vitest | head", "exit": 1, "stdout": ""}
+{"command": "wc -l *.rs", "exit": 0, "stdout": "rtk wc -l *.rs"}
+{"command": "wc -l src/main.rs", "exit": 0, "stdout": "rtk wc -l src/main.rs"}
+{"command": "wc src/*.rs", "exit": 0, "stdout": "rtk wc src/*.rs"}
+{"command": "wget https://x/y", "exit": 0, "stdout": "rtk wget https://x/y"}
+{"command": "x=$'foo\\'\ngit status\n'", "exit": 1, "stdout": ""}
+{"command": "xargs git status", "exit": 1, "stdout": ""}
+{"command": "yadm diff", "exit": 0, "stdout": "rtk git diff"}
+{"command": "yadm status", "exit": 0, "stdout": "rtk git status"}
+{"command": "yarn test", "exit": 1, "stdout": ""}
+{"command": "zsh -c 'cargo test'", "exit": 0, "stdout": "zsh -c 'rtk cargo test'"}
+{"command": "zsh -c 'git status; cargo test'", "exit": 0, "stdout": "zsh -c 'rtk git status; rtk cargo test'"}
+{"command": "{\n  git status\n}", "exit": 1, "stdout": ""}
+{"command": "| grep FAILED", "exit": 1, "stdout": ""}

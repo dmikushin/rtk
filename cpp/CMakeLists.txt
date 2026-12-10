@@ -248,6 +248,11 @@ if(RTK_BUILD_TESTS)
   add_executable(rtk_tests ${RTK_TEST_SOURCES})
   target_link_libraries(rtk_tests PRIVATE rtk_lib_test GTest::gtest_main GTest::gmock)
   target_include_directories(rtk_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+  # The integration tests spawn this build's rtk (RTK_BINARY_PATH), so the
+  # binary must exist before they run.
+  if(TARGET rtk)
+    add_dependencies(rtk_tests rtk)
+  endif()
   target_compile_options(rtk_tests PRIVATE -Wall -Wextra -Wno-unused-parameter)
   include(GoogleTest)
   gtest_discover_tests(rtk_tests DISCOVERY_MODE PRE_TEST)

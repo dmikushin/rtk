@@ -1,0 +1,1 @@
+{"tool": "grep", "argv": ["-n", "-H", "-I", "--null", "-rn", "-e", "LazyLock", "--", "src/core"], "stdin": "", "stdout": "", "stderr": "", "exit": 1}

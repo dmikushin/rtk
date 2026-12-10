@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["diff", "--stat", "HEAD~20", "HEAD~10"], "stdin": "", "stdout": "", "stderr": "fatal: ambiguous argument 'HEAD~20': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n", "exit": 128}

@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["diff", "HEAD~10", "HEAD~5", "--", "src/core"], "stdin": "", "stdout": "", "stderr": "fatal: bad revision 'HEAD~10'\n", "exit": 128}

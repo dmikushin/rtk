@@ -1,0 +1,32 @@
+[
+  {
+    "iid": 314,
+    "title": "feat(glab): add GitLab CLI (glab) command support",
+    "state": "opened",
+    "author": {
+      "username": "alice_dev"
+    },
+    "source_branch": "feat/glab-support",
+    "target_branch": "develop",
+    "head_pipeline": {
+      "id": 98765,
+      "status": "success",
+      "ref": "feat/glab-support"
+    }
+  },
+  {
+    "iid": 313,
+    "title": "fix(discover): count a command once",
+    "state": "merged",
+    "author": {
+      "username": "bob"
+    },
+    "source_branch": "fix/discover",
+    "target_branch": "develop",
+    "head_pipeline": {
+      "id": 98100,
+      "status": "success",
+      "ref": "fix/discover"
+    }
+  }
+]

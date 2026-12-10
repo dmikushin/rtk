@@ -1,0 +1,1 @@
+{"tool": "find", "argv": [".", "(", "-type", "f", "-name", "*.rs", "-path", "*cmds*", ")", "-print0"], "stdin": "", "stdout": "./src/cmds/system/search.rs\u0000./src/cmds/git/git_cmd.rs\u0000", "stderr": "", "exit": 0}

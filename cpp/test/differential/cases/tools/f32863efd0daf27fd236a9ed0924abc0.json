@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["status"], "stdin": "", "stdout": "On branch master\nnothing to commit, working tree clean\n", "stderr": "", "exit": 0}

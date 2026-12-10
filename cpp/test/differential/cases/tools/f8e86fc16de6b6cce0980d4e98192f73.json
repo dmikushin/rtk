@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["status", "--porcelain", "-b"], "stdin": "", "stdout": "## master\n", "stderr": "", "exit": 0}

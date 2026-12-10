@@ -1,0 +1,1 @@
+{"tool": "ls", "argv": ["-R", "src/cmds/git"], "stdin": "", "stdout": "src/cmds/git:\ngit_cmd.rs\n", "stderr": "", "exit": 0}
