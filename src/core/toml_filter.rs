@@ -8,8 +8,6 @@
 ///   3. Built-in TOML                     — `src/filters/*.toml`, concatenated by build.rs and embedded at compile time
 ///   4. Passthrough                       — no match, handled by caller
 ///
-/// `rtk init` generates a commented template for both levels (project or global).
-///
 /// Environment variables:
 ///   - `RTK_NO_TOML=1`     — bypass TOML engine entirely
 ///   - `RTK_TOML_DEBUG=1`  — print which filter matched and line counts to stderr
@@ -950,7 +948,7 @@ mod tests {
             assert_eq!(loaded(), 0, "untrusted");
             crate::hooks::trust::trust_filter_with_hash(
                 &path,
-                &crate::hooks::integrity::compute_hash_bytes(trusted.as_bytes()),
+                &crate::hooks::trust::compute_hash_bytes(trusted.as_bytes()),
             )
             .expect("trust the filters");
             assert_eq!(loaded(), 1, "trusted");

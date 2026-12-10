@@ -10,31 +10,12 @@ use crate::core::test_isolation;
 use crate::core::user_dirs;
 use crate::core::user_env;
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+
 use serde_json::Value;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
-
-/// Compute `days` ago from now, clamped instead of panicking on overflow.
-///
-/// `days` is typically user-supplied (`--since <days>`) and unbounded. Naively
-/// building `chrono::Duration::days(days as i64)` and subtracting it from
-/// `Utc::now()` panics for a large enough value ("DateTime - TimeDelta
-/// overflowed") — this happened identically in `rtk discover --since` and `rtk
-/// hook audit --since` before both were routed through this helper. `days` is
-/// capped to `i64::MAX` before the `as i64` cast (a `u64` past `i64::MAX` would
-/// otherwise reinterpret as negative, turning "look back" into "look forward"),
-/// and any remaining overflow building or applying the `Duration` falls back to
-/// `DateTime::<Utc>::MIN_UTC` — an arbitrarily distant cutoff means "no lower
-/// bound", which is exactly what an absurdly large `--since` should behave like.
-pub fn days_ago_cutoff(days: u64) -> DateTime<Utc> {
-    let days = days.min(i64::MAX as u64) as i64;
-    chrono::Duration::try_days(days)
-        .and_then(|d| Utc::now().checked_sub_signed(d))
-        .unwrap_or(DateTime::<Utc>::MIN_UTC)
-}
 
 pub use rtk_text::{strip_ansi, truncate};
 
@@ -253,18 +234,6 @@ pub fn restrict_file(path: &std::path::Path) {
         return;
     }
     set_owner_only(path, 0o600);
-}
-
-/// Create `path` if needed and set its modification time to now, for
-/// once-per-interval marker files. Writing empty content to an existing empty
-/// file does not update its modification time on Windows, so set it explicitly.
-pub fn touch_file(path: &std::path::Path) -> std::io::Result<()> {
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(path)?;
-    file.set_modified(std::time::SystemTime::now())
 }
 
 /// Open a file owner-only (0600 on Unix), applied at creation so content is
@@ -883,31 +852,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_touch_file_refreshes_existing_empty_marker() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join(".marker");
-        touch_file(&path).expect("create marker");
-
-        let two_days_ago =
-            std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 24 * 60 * 60);
-        fs::File::options()
-            .write(true)
-            .open(&path)
-            .and_then(|f| f.set_modified(two_days_ago))
-            .expect("backdate marker");
-
-        touch_file(&path).expect("touch marker");
-        let meta = fs::metadata(&path).expect("metadata");
-        let age = meta
-            .modified()
-            .expect("mtime")
-            .elapsed()
-            .unwrap_or_default();
-        assert!(age.as_secs() < 60, "marker not refreshed, age {age:?}");
-        assert_eq!(meta.len(), 0);
-    }
-
-    #[test]
     fn sanitize_for_terminal_strips_escape_bytes_but_keeps_layout() {
         let hostile = "error at line 3:\n  message = \"\u{1b}[31mred\u{1b}[0m\"\tend";
         let clean = sanitize_for_terminal(hostile);
@@ -956,25 +900,6 @@ mod tests {
     #[test]
     fn test_truncate_short_string() {
         assert_eq!(truncate("hello", 10), "hello");
-    }
-
-    #[test]
-    fn test_days_ago_cutoff_normal_value_is_in_the_past() {
-        let cutoff = days_ago_cutoff(30);
-        assert!(cutoff < Utc::now());
-    }
-
-    #[test]
-    fn test_days_ago_cutoff_does_not_panic_on_huge_since_days() {
-        // rtk-ai/rtk#3206 review: `rtk discover --since 100000000` and `rtk hook
-        // audit --since 100000000` both panicked with "DateTime - TimeDelta
-        // overflowed". Must clamp instead of crashing.
-        assert_eq!(days_ago_cutoff(100_000_000), DateTime::<Utc>::MIN_UTC);
-    }
-
-    #[test]
-    fn test_days_ago_cutoff_does_not_panic_on_u64_max() {
-        assert_eq!(days_ago_cutoff(u64::MAX), DateTime::<Utc>::MIN_UTC);
     }
 
     #[test]

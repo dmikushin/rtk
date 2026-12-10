@@ -97,26 +97,14 @@ pub fn data_under(root: &str) -> PathBuf {
     data().unwrap_or_else(|| PathBuf::from(root).join(constants::RTK_DATA_DIR))
 }
 
-/// The working directory, for project-scoped lookups (`.github/hooks/`,
-/// `.rtk/filters/`).
-///
-/// In a test build, only the scratch directory a test has entered through
-/// `test_isolation::enter`, on its own thread. The process's working directory
-/// is the developer's checkout, and what they keep there untracked is theirs,
-/// not the test's; and it is shared, so a test that moved elsewhere would
-/// answer for every other one running beside it.
-///
-/// Relative paths (`composer.json`, `.rtk/filters.toml`) resolve against the
-/// same directory, so they go through [`in_working_dir`].
-pub fn working_dir() -> Option<PathBuf> {
-    #[cfg(not(test))]
-    {
-        std::env::current_dir().ok()
-    }
-    #[cfg(test)]
-    {
-        test_isolation::entered().filter(|dir| test_isolation::in_scratch(dir))
-    }
+/// The scratch directory a test has entered through `test_isolation::enter`,
+/// on its own thread. The process's working directory is the developer's
+/// checkout, and what they keep there untracked is theirs, not the test's; and
+/// it is shared, so a test that moved elsewhere would answer for every other
+/// one running beside it.
+#[cfg(test)]
+fn working_dir() -> Option<PathBuf> {
+    test_isolation::entered().filter(|dir| test_isolation::in_scratch(dir))
 }
 
 /// `dir` and the directories above it, for an upward search (`global.json`,
@@ -149,8 +137,7 @@ pub fn current_dir() -> std::io::Result<PathBuf> {
 /// In a test build, under [`current_dir`]'s answer. The process's own working
 /// directory is the developer's checkout, and above it their home: an
 /// untracked `.rtk/filters.toml` or `composer.json` there, or a `global.json`
-/// in a parent directory, is theirs, and a local `rtk init` writes `CLAUDE.md`,
-/// `AGENTS.md` and `.rtk/filters.toml` here.
+/// in a parent directory, is theirs.
 pub fn in_working_dir(name: &str) -> PathBuf {
     #[cfg(not(test))]
     {
@@ -161,36 +148,6 @@ pub fn in_working_dir(name: &str) -> PathBuf {
         working_dir()
             .unwrap_or_else(test_isolation::project)
             .join(name)
-    }
-}
-
-/// The project a command runs in: the nearest directory at or above the working
-/// directory holding `marker` (`.claude`), or failing that the enclosing git
-/// work tree.
-///
-/// In a test build the search stays inside the scratch directory, as
-/// [`ancestors`] does, and skips git, which follows an exported `GIT_DIR` to the
-/// developer's repository.
-pub fn project_root(marker: &str) -> Option<PathBuf> {
-    // Fast path: walk up the working directory, no subprocess needed.
-    let start = working_dir()?;
-    if let Some(dir) = ancestors(&start).find(|dir| dir.join(marker).exists()) {
-        return Some(dir.to_path_buf());
-    }
-
-    #[cfg(not(test))]
-    {
-        // Fallback: git (spawns a subprocess, slower but handles monorepo layouts).
-        let mut cmd = std::process::Command::new("git");
-        cmd.args(["rev-parse", "--show-toplevel"]);
-        let result = crate::core::stream::exec_capture(&mut cmd).ok()?;
-        result
-            .success()
-            .then(|| PathBuf::from(result.stdout.trim()))
-    }
-    #[cfg(test)]
-    {
-        None
     }
 }
 

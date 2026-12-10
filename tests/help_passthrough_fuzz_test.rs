@@ -638,7 +638,7 @@ fn rtks_own_help_is_still_rtks() {
         vec!["-h"],
         vec!["gain", "--help"],
         vec!["proxy", "-h"],
-        vec!["init", "--help"],
+        vec!["rewrite", "--help"],
         vec!["help", "grep"],
     ] {
         let out = run_rtk(&args);

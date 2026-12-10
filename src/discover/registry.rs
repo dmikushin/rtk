@@ -600,22 +600,6 @@ pub fn split_env_prefix(cmd: &str) -> (&str, &str) {
     (&trimmed[..pos], trimmed[pos..].trim())
 }
 
-/// The command behind the first word of `cmd`, when that word is `env` or an
-/// assignment ([`split_env_prefix`] one word at a time), so the permission
-/// gate can read the command behind each in turn ([`matching_readings`]).
-/// `None` when the word is neither, or when no command follows it: an
-/// assignment that is a whole statement (`MSG="chore: rm -rf build"`) runs
-/// nothing.
-fn split_env_word(cmd: &str) -> Option<&str> {
-    let trimmed = cmd.trim();
-    // The gate takes a guess at its word as the word end, so that the command behind it is read.
-    let first = env_words(trimmed).next()?;
-    if !is_env_word(first.text) {
-        return None;
-    }
-    Some(trimmed[first.next..].trim()).filter(|rest| !rest.is_empty())
-}
-
 /// Whether `word` is `env` or an assignment, by any name bash accepts. The gate passes a word
 /// whose end is a guess as well, to read the command behind it; [`EnvWord::is_assignment`]
 /// asks only for the names the replaced pattern knew in that case.
@@ -1339,10 +1323,8 @@ fn rewrite_pipeline_producer(
 }
 
 /// Rewrite a compound command (with `&&`, `||`, `;`, `|`) by rewriting each
-/// segment. Third of three compound-command segmenters — see the comparison
-/// table on [`crate::discover::lexer::split_for_permissions`]. Deliberately
-/// less conservative than that gate: standalone `(`/`)` isn't a segment
-/// boundary, and redirects are preserved verbatim rather than truncated.
+/// segment. Standalone `(`/`)` isn't a segment boundary, and redirects are
+/// preserved verbatim rather than truncated.
 /// Rewrite the command occupying `cmd[start..end]`, keeping the whitespace
 /// that surrounds it inside that range.
 ///
@@ -1575,33 +1557,6 @@ const PROCESS_WRAPPERS: &[ProcessWrapper] = &[
     },
     ProcessWrapper {
         name: "nohup",
-        value_opts: &[],
-        flag_opts: &[],
-        attached_opts: &[],
-        positionals: 0,
-        numeric_opts: false,
-    },
-];
-
-/// Wrappers a permission rule looks past but the rewrite does not go through.
-///
-/// `stdbuf` exists to make the wrapped command emit output incrementally, and
-/// routing through rtk buffers that output until the child exits, so it is
-/// never rewritten — but `stdbuf -oL git push` is still `git push` to a deny
-/// rule. A bare `xargs` is the same: it runs the command it is given, and the
-/// option-less form is the one Claude Code matches past. Any option makes the
-/// grammar below give up, which is what keeps `xargs -I{} …` out.
-const MATCH_ONLY_WRAPPERS: &[ProcessWrapper] = &[
-    ProcessWrapper {
-        name: "stdbuf",
-        value_opts: &["-i", "-o", "-e", "--input", "--output", "--error"],
-        flag_opts: &[],
-        attached_opts: &["-i", "-o", "-e"],
-        positionals: 0,
-        numeric_opts: false,
-    },
-    ProcessWrapper {
-        name: "xargs",
         value_opts: &[],
         flag_opts: &[],
         attached_opts: &[],
@@ -1864,74 +1819,6 @@ fn shell_wrapper_script_opts_out(cmd: &str, excluded: &[ExcludePattern], depth: 
             }
         }
     })
-}
-
-/// Every position in `seg` where [`rewrite_segment_inner`] would try a quoted
-/// shell wrapper: the segment itself and each tail reached by stripping one
-/// prefix the rewriter is transparent to, following the same branches and
-/// depth bound. The permission gate checks exactly these, so a wrapper a
-/// rewrite can reach is never auto-allowed on the outer rule, and a shell name
-/// that is merely an argument (`grep -rn bash -c src`) is never a wrapper.
-pub(crate) fn shell_wrapper_positions<'a>(
-    seg: &'a str,
-    normalized_transparent_prefixes: &[String],
-) -> Vec<&'a str> {
-    let mut positions = Vec::new();
-    collect_shell_wrapper_positions(seg, normalized_transparent_prefixes, 0, &mut positions);
-    positions
-}
-
-fn collect_shell_wrapper_positions<'a>(
-    seg: &'a str,
-    transparent_prefixes: &[String],
-    depth: usize,
-    positions: &mut Vec<&'a str>,
-) {
-    let trimmed = seg.trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    positions.push(trimmed);
-    if depth >= MAX_PREFIX_DEPTH {
-        return;
-    }
-
-    let (env_prefix, rest_after_env) = strip_disabled_prefix(trimmed);
-    if !env_prefix.is_empty() {
-        if prefix_contains_rtk_disabled(env_prefix) {
-            return;
-        }
-        collect_shell_wrapper_positions(rest_after_env, transparent_prefixes, depth + 1, positions);
-        return;
-    }
-
-    for (prefix, routable) in builtin_transparent_prefixes() {
-        if let Some(rest) = strip_word_prefix(trimmed, prefix) {
-            if rest.is_empty() {
-                return;
-            }
-            collect_shell_wrapper_positions(rest, transparent_prefixes, depth + 1, positions);
-            if !routable {
-                return;
-            }
-            break;
-        }
-    }
-
-    if let Some((_, rest)) = strip_process_wrapper_prefix(trimmed) {
-        collect_shell_wrapper_positions(rest, transparent_prefixes, depth + 1, positions);
-        return;
-    }
-
-    for prefix in transparent_prefixes {
-        if let Some(rest) = strip_word_prefix(trimmed, prefix) {
-            if rest.is_empty() {
-                return;
-            }
-            collect_shell_wrapper_positions(rest, transparent_prefixes, depth + 1, positions);
-            return;
-        }
-    }
 }
 
 fn rewrite_segment_inner(
@@ -2322,106 +2209,6 @@ fn strip_wrapper_prefix_from_any<'a>(
     Some((prefix, rest))
 }
 
-/// The command a line runs, read past each prefix a deny or ask rule should
-/// see past, one reading per prefix peeled ([`MatchingReadings`]).
-///
-/// Claude Code matches those rules past any leading assignment and past a
-/// fixed set of wrappers — `timeout`, `time`, `nice`, `nohup`, `stdbuf`,
-/// `command`, `builtin`, `noglob` and a bare `xargs` — so a rule written for
-/// `git push` also stops `HUSKY=0 timeout 30 git push`. Every peel here is one
-/// the rewrite already applies — its env peel, its keyword prefixes, its
-/// wrapper table — so where both look through a prefix they read the same
-/// command behind it, plus the two wrappers RTK looks through without
-/// rewriting through. The rewrite also looks through `uv run` and a user's
-/// `transparent_prefixes`, which the host does not strip and neither does
-/// this.
-///
-/// The line is drawn at the shell: anything that only runs the next word as
-/// the command is peeled, which also takes in `env`, `exec` and `nocorrect`
-/// where the host's list stops short. A program's own arguments are not —
-/// `git -C . push` stays `git`, as the host documents — since that would
-/// mean knowing every program's option grammar. Nor is `env` or a keyword
-/// prefix written with an option of its own (`env -i`, `command -p`,
-/// `exec -a x`), or `env` written as a path (`/usr/bin/env`): the peel stops
-/// there, as the rewrite's does. The process wrappers are read with their
-/// options and through a path (`timeout -s KILL 30`, `/usr/bin/nohup`).
-///
-/// Deny and ask only. Allow matches past known-safe variables alone, and
-/// peeling a wrapper for it would let `timeout 30 <cmd>` inherit `<cmd>`'s
-/// allow rule.
-pub(crate) fn matching_readings(cmd: &str) -> MatchingReadings<'_> {
-    let mut readings = vec![cmd.trim()];
-    let mut rest = cmd.trim();
-    loop {
-        let before = rest;
-        for step in [PeelStep::Assignments, PeelStep::Keyword, PeelStep::Wrapper] {
-            if let Some(inner) = step.peel(rest) {
-                if readings.len() > MAX_MATCHING_PEELS {
-                    return MatchingReadings {
-                        readings,
-                        complete: false,
-                    };
-                }
-                rest = inner;
-                readings.push(rest);
-            }
-        }
-        if rest == before {
-            return MatchingReadings {
-                readings,
-                complete: true,
-            };
-        }
-    }
-}
-
-/// One kind of prefix [`matching_readings`] peels: the rewrite's env peel,
-/// its keyword prefixes, and its wrapper table plus the match-only wrappers.
-#[derive(Clone, Copy)]
-enum PeelStep {
-    Assignments,
-    Keyword,
-    Wrapper,
-}
-
-impl PeelStep {
-    /// What is left of `cmd` once this prefix is peeled, `None` when it has
-    /// none.
-    fn peel(self, cmd: &str) -> Option<&str> {
-        match self {
-            PeelStep::Assignments => split_env_word(cmd),
-            PeelStep::Keyword => SHELL_KEYWORD_PREFIXES
-                .iter()
-                .find_map(|prefix| strip_word_prefix(cmd, prefix)),
-            PeelStep::Wrapper => {
-                strip_wrapper_prefix_from_any(&[PROCESS_WRAPPERS, MATCH_ONLY_WRAPPERS], cmd)
-                    .map(|(_, inner)| inner)
-            }
-        }
-    }
-}
-
-/// How many prefixes [`matching_readings`] peels before it stops. Each
-/// assignment is one, so the cap sits well above the longest run of
-/// variables a line sets before its command; deeper stacks are no command
-/// anyone types. Past the cap the command behind them is unread, which the
-/// gate answers with a prompt where a deny or ask rule exists, never an
-/// allow.
-pub(crate) const MAX_MATCHING_PEELS: usize = 32;
-
-/// The command a line runs read every way a deny or ask rule may name it:
-/// as written, then after each prefix peeled in turn (`env HUSKY=0 git
-/// push` is also `HUSKY=0 git push` and `git push`). A reading need not be
-/// a command the shell would run as written — `nohup HUSKY=0 git push` makes
-/// nohup look for a program named `HUSKY=0` — so a rule naming it can only
-/// make the verdict stricter.
-pub(crate) struct MatchingReadings<'a> {
-    pub(crate) readings: Vec<&'a str>,
-    /// False when the peel stopped at [`MAX_MATCHING_PEELS`] with prefixes
-    /// left: the innermost command was not read.
-    pub(crate) complete: bool,
-}
-
 fn inner_index(tokens: &[ParsedToken], inner: &ParsedToken) -> usize {
     tokens
         .iter()
@@ -2530,97 +2317,15 @@ mod tests {
         super::rewrite_command(cmd, excluded, &[])
     }
 
-    #[test]
-    fn ng_build_rewrite_keeps_native_arguments_and_a_narrow_command_scope() {
-        assert_eq!(
-            rewrite_command_no_prefixes("ng build app --output-path 'dist folder'", &[]),
-            Some("rtk ng build app --output-path 'dist folder'".into())
-        );
-        for command in [
-            "ng test",
-            "ng serve",
-            "ng b",
-            "ng builder",
-            "ng-build",
-            "nginx build",
-            "yarn ng build",
-            "npm run ng -- build",
-            "npx ng build",
-            "node_modules/.bin/ng build",
-            "./node_modules/.bin/ng build",
-            "/opt/bin/ng build",
-        ] {
-            let rewritten = rewrite_command_no_prefixes(command, &[]);
-            assert!(
-                !rewritten
-                    .as_deref()
-                    .is_some_and(|text| text.starts_with("rtk ng ")),
-                "{command}: {rewritten:?}"
-            );
-        }
-        assert_eq!(rewrite_command_no_prefixes("ng build | cat", &[]), None);
-    }
-
-    #[test]
-    fn test_shell_wrapper_positions_match_where_the_rewrite_reaches() {
-        let prefixes = normalize_transparent_prefixes(&["direnv exec .".to_string()]);
-        for (cmd, reached) in [
-            ("bash -c 'git status'", true),
-            ("env bash -c 'git status'", true),
-            ("FOO=1 bash -c 'git status'", true),
-            ("env FOO=1 timeout 5 bash -c 'git status'", true),
-            ("nice -n 5 bash -c 'git status'", true),
-            ("time bash -c 'git status'", true),
-            ("nohup sh -c 'git status'", true),
-            ("command bash -c 'git status'", true),
-            ("exec bash -c 'git status'", true),
-            ("uv run bash -c 'git status'", true),
-            ("direnv exec . bash -c 'git status'", true),
-            ("echo bash -c 'git status'", false),
-            ("ssh host bash -c 'git status'", false),
-            ("find . -exec bash -c 'git status' \\;", false),
-            ("sudo bash -c 'git status'", false),
-            ("RTK_DISABLED=1 bash -c 'git status'", false),
-            ("docker exec c bash -c 'git status'", false),
-        ] {
-            let rewritten = rewrite_command(cmd, &[], &prefixes)
-                .is_some_and(|rewritten| rewritten.contains("-c 'rtk git status'"));
-            let seen = shell_wrapper_positions(cmd, &prefixes)
-                .into_iter()
-                .any(|position| parse_shell_wrapper(position).is_some());
-            assert_eq!(rewritten, reached, "rewrite {cmd:?}");
-            assert_eq!(seen, reached, "positions {cmd:?}");
-        }
-    }
-
-    #[test]
-    fn test_shell_wrapper_positions_stop_at_the_command_word() {
-        let cmd = format!("echo {}bash -c 'git status'", "a ".repeat(50_000));
-        assert_eq!(shell_wrapper_positions(&cmd, &[]), vec![cmd.as_str()]);
-        let nested = format!("{}bash -c 'git status'", "command ".repeat(15));
-        assert_eq!(
-            shell_wrapper_positions(&nested, &[]).len(),
-            MAX_PREFIX_DEPTH + 1
-        );
-    }
-
-    // Two compound-command segmenters look at the same kind of input for
-    // different, deliberate purposes — split_for_permissions (the permission
-    // gate, most conservative) and rewrite_compound's inline token walk
-    // (actual rewrite). See the comparison table on
-    // split_for_permissions's doc comment. These tests pin today's actual,
-    // intentionally-divergent behavior for each, side by side, so a future
-    // edit to any one of them that accidentally drifts its policy fails here
-    // immediately instead of silently diverging further from the other.
+    // How the rewrite's token walk segments a compound command: these pin
+    // today's behaviour for background `&`, subshell grouping, a pipe before
+    // `&&`, and a redirect inside a segment.
     mod segmenter_consistency {
         use super::rewrite_command_no_prefixes;
-        use crate::discover::lexer::split_for_permissions;
 
         #[test]
         fn background_ampersand() {
             let cmd = "git status & rm -rf ~";
-            // Permission gate: splits on background `&` — both sides checked independently.
-            assert_eq!(split_for_permissions(cmd), vec!["git status", "rm -rf ~"]);
             // Rewrite: does split on `&` (each side is its own rtk-rewrite
             // candidate), but only "git status" is a known rtk command family —
             // "rm -rf ~" has no rtk equivalent, so it's left unprefixed, not
@@ -2634,11 +2339,6 @@ mod tests {
         #[test]
         fn subshell_grouping() {
             let cmd = "(git status; cargo build)";
-            // Permission gate: strips `(`/`)` as boundaries — both commands checked cleanly.
-            assert_eq!(
-                split_for_permissions(cmd),
-                vec!["git status", "cargo build"]
-            );
             // Rewrite: same non-splitting-on-parens behavior. The leading `(`
             // glued to "git status" defeats rewrite_segment's own command
             // matching (it no longer starts with "git"), so that side is left
@@ -2655,11 +2355,6 @@ mod tests {
         #[test]
         fn pipe_then_and() {
             let cmd = "git status | grep x && cargo build";
-            // Permission gate: always splits on `|` — every stage checked independently.
-            assert_eq!(
-                split_for_permissions(cmd),
-                vec!["git status", "grep x", "cargo build"]
-            );
             // Rewrite: pipelines are handled specially (rewrite_pipeline_final_stage),
             // and clauses after the pipeline are still walked and rewritten.
             assert_eq!(
@@ -2671,11 +2366,6 @@ mod tests {
         #[test]
         fn redirect_in_segment() {
             let cmd = "git status 2>&1 && cargo build";
-            // Permission gate: truncates the segment at its first redirect.
-            assert_eq!(
-                split_for_permissions(cmd),
-                vec!["git status", "cargo build"]
-            );
             // Rewrite: also keeps the redirect — rewritten output must
             // reproduce the command's actual shape, redirect included.
             assert_eq!(
@@ -8069,31 +7759,6 @@ mod tests {
         }
     }
 
-    /// The readers of a quoted shell wrapper (what a rewrite reaches, what the permission gate
-    /// checks) look past an assignment that only mentions the variable.
-    #[test]
-    fn test_quoted_rtk_disabled_data_does_not_hide_a_shell_wrapper() {
-        assert_eq!(
-            rewrite_command_no_prefixes(r#"bash -c "MSG='use RTK_DISABLED=1'; git status""#, &[]),
-            Some(r#"bash -c "MSG='use RTK_DISABLED=1'; rtk git status""#.into())
-        );
-
-        // A routable wrapper around such a script is still routed whole.
-        assert_eq!(
-            rewrite_command_no_prefixes(
-                r#"uv run bash -c 'MSG="use RTK_DISABLED=1"; echo hi'"#,
-                &[]
-            ),
-            Some(r#"rtk uv run bash -c 'MSG="use RTK_DISABLED=1"; echo hi'"#.into())
-        );
-
-        let segment = "MSG='use RTK_DISABLED=1' bash -c 'git status'";
-        assert_eq!(
-            shell_wrapper_positions(segment, &[]),
-            vec![segment, "bash -c 'git status'"]
-        );
-    }
-
     #[test]
     fn test_strip_disabled_prefix() {
         assert_eq!(
@@ -8110,22 +7775,6 @@ mod tests {
             strip_disabled_prefix("sudo RTK_DISABLED=1 docker ps"),
             ("", "sudo RTK_DISABLED=1 docker ps")
         );
-    }
-
-    /// An assignment with no command after it is a statement of its own: the reader of a quoted
-    /// script and the splitter agree with `rtk rewrite` that it disables nothing. (`rtk gain`
-    /// and `rtk discover` are covered by their own tests.)
-    #[test]
-    fn test_a_bare_rtk_disabled_statement_opts_nothing_out() {
-        assert_eq!(
-            rewrite_command_no_prefixes("uv run bash -c 'RTK_DISABLED=1; echo hi'", &[]),
-            Some("rtk uv run bash -c 'RTK_DISABLED=1; echo hi'".into())
-        );
-        assert_eq!(
-            shell_wrapper_positions("RTK_DISABLED=1", &[]),
-            vec!["RTK_DISABLED=1"]
-        );
-        assert_eq!(split_env_prefix("RTK_DISABLED=1"), ("", "RTK_DISABLED=1"));
     }
 
     /// An array, a substitution and an expansion hold blanks the way a quote does, and reading
@@ -8194,28 +7843,6 @@ mod tests {
             "RTK_DISABLED=1 A=${X:-$Y} git status",
         ] {
             assert_eq!(rewrite_command_no_prefixes(cmd, &[]), None, "{cmd}");
-        }
-    }
-
-    /// The permission gate peels an assignment one word at a time and reads the command behind
-    /// it. A word the scan cannot read ends at the first blank, so the command is never hidden;
-    /// a word it can read ends where bash ends it, and an escaped or doubled `$` opens nothing,
-    /// so the `{` after it is an ordinary character.
-    #[test]
-    fn test_the_gate_reads_the_command_behind_an_assignment_word() {
-        for (cmd, command) in [
-            ("A=$${ ls x", "ls x"),
-            ("A=$${ ls } rm -rf x", "ls } rm -rf x"),
-            ("A=$(echo hi) ls z", "hi) ls z"),
-            ("A=${B:-x y} ls z", "y} ls z"),
-            ("A=\\${ ls x", "ls x"),
-            ("A=\\${ ls } rm -rf x", "ls } rm -rf x"),
-            ("env A=\\${ ls x", "A=\\${ ls x"),
-            ("X=a\\\nls x", "ls x"),
-            ("x=\"unterminated ls x", "ls x"),
-            ("x=$(git diff git status", "diff git status"),
-        ] {
-            assert_eq!(split_env_word(cmd), Some(command), "{cmd}");
         }
     }
 

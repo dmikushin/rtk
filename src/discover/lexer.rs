@@ -512,8 +512,7 @@ pub(crate) enum ShellDialect {
 /// be auto-allowed: command/process substitution, quoting the lexer reads
 /// differently from bash, a heredoc or herestring whatever its delimiter, or a
 /// real file-target redirect (fd-dup like `2>&1` and `/dev/null` are exempt).
-/// Separators and subshells are handled by [`split_for_permissions`], not
-/// flagged here.
+/// Separators and subshells are not flagged here.
 pub fn contains_unattestable_construct(cmd: &str) -> bool {
     contains_unattestable_construct_in(cmd, ShellDialect::Posix)
 }
@@ -598,7 +597,7 @@ fn contains_fish_only_construct(tokens: &[ParsedToken]) -> bool {
 /// spaced hands that shell something it reads differently.
 ///
 /// Every path that hands a rewritten script back to such a shell has to refuse
-/// it: `shell_wrapper`'s `zsh -c`/`fish -c` cases and `fish_script`'s wrap.
+/// it: `shell_wrapper`'s `zsh -c`/`fish -c` cases.
 pub(crate) fn opens_disown_pair(cmd: &str) -> bool {
     disown_pair(&tokenize_inner(cmd, NewlineMode::Conservative))
 }
@@ -706,10 +705,6 @@ pub(crate) enum RedirectPolicy {
     /// The command is what matters, not its plumbing: a redirect before any
     /// command text is stepped over, and one after it ends the segment.
     Excise,
-    /// A redirect before any command text is stepped over, and one after it
-    /// stays in the segment: a shell wrapper's quoted script is read up to the
-    /// end of its words, plumbing included, as the rewrite reads it.
-    SkipLeading,
 }
 
 /// What counts as the end of a segment, and what the segment keeps.
@@ -728,22 +723,6 @@ pub(crate) struct Policy {
 }
 
 impl Policy {
-    /// The permission gate: breaks on everything a command could hide behind.
-    pub(crate) const PERMISSIONS: Self = Self {
-        newline: NewlineMode::Conservative,
-        group_boundaries: true,
-        redirects: RedirectPolicy::Excise,
-        stop_at_pipe: false,
-    };
-
-    /// The permission gate's look for a quoted shell wrapper: its boundaries,
-    /// without cutting a segment at a trailing redirect, so the wrapper's
-    /// script is the text the rewrite reads.
-    pub(crate) const WRAPPERS: Self = Self {
-        redirects: RedirectPolicy::SkipLeading,
-        ..Self::PERMISSIONS
-    };
-
     /// Classification only, never a security decision.
     pub(crate) const CLASSIFY: Self = Self {
         newline: NewlineMode::None,
@@ -859,56 +838,14 @@ pub(crate) fn segment(cmd: &str, policy: Policy) -> Vec<Segment<'_>> {
     out
 }
 
-/// Segments `cmd` for the **permission gate** (`permissions.rs::check_command_with_rules`):
-/// every segment this returns is independently checked against deny/ask/allow
-/// rules, so this is deliberately the most paranoid of the three compound-command
-/// segmenters in this codebase — see [`split_on_operators`] (analytics/discovery
-/// classification) and `registry.rs::rewrite_compound`'s inline token walk (actual
-/// rewrite) for the other two, which intentionally segment the same kind of input
-/// differently:
-///
-/// | | here (permission gate) | [`split_on_operators`] (analytics) | `rewrite_compound` (rewrite) |
-/// |---|---|---|---|
-/// | `&&` / `\|\|` / `;` / `;;` / `;&` / `;;&` | splits | splits | splits |
-/// | `\|` | always splits | stops at first `\|` | pipeline handled specially |
-/// | background `&` | splits (Shellism boundary) | does not split | splits |
-/// | `( ... )` grouping | splits (Shellism boundary) | does not split | does not split standalone |
-/// | trailing redirect | truncates the segment | kept | kept (rewritten output preserves it) |
-/// | leading redirect | stepped over with its attached operand, rest kept | kept | kept |
-/// | lone `\r` (no following `\n`) | splits | does not split | does not split |
-///
-/// Like [`split_on_operators`] but also breaks on newline, background `&`,
-/// subshell `( ... )`, and a lone `\r` (`NewlineMode::Conservative`), and
-/// truncates each segment at the first redirect that follows command text —
-/// deliberately conservative so a hidden command can't evade the gate by
-/// hiding behind a construct another segmenter would leave intact.
-/// Callers must still gate on [`contains_unattestable_construct`] first.
-pub fn split_for_permissions(cmd: &str) -> Vec<&str> {
-    segment(cmd, Policy::PERMISSIONS)
-        .into_iter()
-        .map(|s| s.text)
-        .collect()
-}
-
-/// [`split_for_permissions`]'s boundaries, without cutting a segment at a
-/// trailing redirect: where the gate looks for a quoted shell wrapper, whose
-/// script runs to the end of its words as the rewrite reads it.
-pub fn split_for_wrappers(cmd: &str) -> Vec<&str> {
-    segment(cmd, Policy::WRAPPERS)
-        .into_iter()
-        .map(|s| s.text)
-        .collect()
-}
-
 /// Split a shell command on operators (`&&`, `||`, `;`, and the `case`
 /// terminators `;;`, `;&`, `;;&`) and optionally pipes
 /// (`|`), quote-aware. `stop_at_pipe: true` returns only segments before the
 /// first `|` (rewrite's left-side-only case); `false` splits through pipes
 /// too (permission checking, every segment validated).
 ///
-/// For classification only — unlike [`split_for_permissions`] this never
-/// splits on background `&`/`( ... )` or truncates at a redirect (see that
-/// function's comparison table), so it must not be repurposed for
+/// For classification only — this never splits on background `&`/`( ... )`
+/// or truncates at a redirect, so it must not be repurposed for
 /// permission/security decisions.
 pub fn split_on_operators(cmd: &str, stop_at_pipe: bool) -> Vec<&str> {
     segment(cmd, Policy::CLASSIFY.stopping_at_pipe(stop_at_pipe))
@@ -1200,28 +1137,6 @@ mod tests {
             tokens
                 .iter()
                 .any(|t| t.kind == TokenKind::Pipe(PipeKind::Stdout))
-        );
-    }
-
-    #[test]
-    fn test_stderr_pipe_is_atomic() {
-        let tokens = tokenize("cargo test |& grep FAILED");
-        let pipes: Vec<_> = tokens
-            .iter()
-            .filter(|token| matches!(token.kind, TokenKind::Pipe(_)))
-            .collect();
-
-        assert_eq!(pipes.len(), 1);
-        assert_eq!(pipes[0].kind, TokenKind::Pipe(PipeKind::StdoutAndStderr));
-        assert_eq!(pipes[0].value, "|&");
-        assert!(
-            !tokens
-                .iter()
-                .any(|token| token.kind == TokenKind::Shellism && token.value == "&")
-        );
-        assert_eq!(
-            split_for_permissions("cargo test |& grep FAILED"),
-            vec!["cargo test", "grep FAILED"]
         );
     }
 
@@ -2013,198 +1928,6 @@ mod tests {
     }
 
     // --- split_for_permissions ---------------------------------------------
-
-    /// `segment()` replaced two hand-rolled walkers. This is the contract for
-    /// that replacement: over a generated corpus of compound commands, both
-    /// policies must return exactly what the walker they replaced returned.
-    ///
-    /// The corpus is built from the constructs each walker treats specially,
-    /// crossed rather than listed, because the shapes that broke the gate in
-    /// practice were spacing variants nobody thought to write out.
-    #[test]
-    fn test_segment_matches_the_walkers_it_replaced() {
-        const COMMANDS: &[&str] = &["ls", "rm -rf /", "git status", "echo a b", ""];
-        const JOINERS: &[&str] = &[
-            " && ", "&&", " || ", "||", "; ", ";", " | ", "|", " |& ", "|&", " & ", "&", " ;; ",
-            ";;", ";&", ";;&", "\n", "\r\n", "\r", " ",
-        ];
-        const WRAPPERS: &[&str] = &["", "( ", "(", "{ ", "! ", ") ", "} "];
-        const REDIRECTS: &[&str] = &[
-            "",
-            "2>&1 ",
-            ">out ",
-            "<in ",
-            "0<&1 ",
-            ">a|",
-            "2>/dev/null ",
-            ">$HOME/x ",
-            "2>&1",
-        ];
-
-        let mut corpus: Vec<String> = Vec::new();
-        for left in COMMANDS {
-            for joiner in JOINERS {
-                for right in COMMANDS {
-                    corpus.push(format!("{left}{joiner}{right}"));
-                    for wrapper in WRAPPERS {
-                        corpus.push(format!("{wrapper}{left}{joiner}{right}"));
-                    }
-                    for redirect in REDIRECTS {
-                        corpus.push(format!("{redirect}{left}{joiner}{right}"));
-                        corpus.push(format!("{left}{joiner}{redirect}{right}"));
-                    }
-                }
-            }
-        }
-        // Quoting, escapes and trailing plumbing, which change tokenization
-        // rather than segmentation.
-        for extra in [
-            "echo 'a; b'",
-            "echo \"a && b\"",
-            "echo a\\;b",
-            "echo $'\\''; rm -rf /",
-            "cat <<EOF\nls\nEOF",
-            "ls 2>&1 | grep x",
-            "ls \\\n rm -rf /",
-            "case x in a) ls;; esac",
-            "  ls  ;  ls  ",
-            "café;;fin",
-        ] {
-            corpus.push(extra.to_string());
-        }
-
-        assert!(corpus.len() > 5000, "corpus collapsed to {}", corpus.len());
-
-        for cmd in &corpus {
-            assert_eq!(
-                split_for_permissions(cmd),
-                legacy_segmenters::split_for_permissions_legacy(cmd),
-                "permission segmentation changed for {cmd:?}"
-            );
-            for stop_at_pipe in [true, false] {
-                assert_eq!(
-                    split_on_operators(cmd, stop_at_pipe),
-                    legacy_segmenters::split_on_operators_legacy(cmd, stop_at_pipe),
-                    "classify segmentation changed for {cmd:?} (stop_at_pipe={stop_at_pipe})"
-                );
-            }
-        }
-    }
-
-    /// The spans exist so a caller can splice around a segment instead of
-    /// rebuilding it, which is only sound if they address the exact text.
-    #[test]
-    fn test_segment_spans_address_their_own_text() {
-        for cmd in [
-            "ls && rm -rf /",
-            "  ls  ;  ls  ",
-            "café;;fin",
-            "(ls; cargo build)",
-            "2>&1 ls | grep x",
-            "ls\r\nls -la",
-        ] {
-            let trimmed = cmd.trim();
-            for policy in [Policy::PERMISSIONS, Policy::CLASSIFY] {
-                for seg in segment(cmd, policy) {
-                    assert_eq!(
-                        &trimmed[seg.start..seg.end],
-                        seg.text,
-                        "span {}..{} does not address {:?} in {cmd:?}",
-                        seg.start,
-                        seg.end,
-                        seg.text
-                    );
-                    assert_eq!(seg.text.trim(), seg.text, "segment text was not trimmed");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn test_split_perms_operators() {
-        assert_eq!(
-            split_for_permissions("git status && cargo build"),
-            vec!["git status", "cargo build"]
-        );
-        assert_eq!(
-            split_for_permissions("git status; cargo build"),
-            vec!["git status", "cargo build"]
-        );
-        assert_eq!(
-            split_for_permissions("git log | head"),
-            vec!["git log", "head"]
-        );
-    }
-
-    #[test]
-    fn test_split_perms_newline() {
-        assert_eq!(
-            split_for_permissions("git status\ncargo build"),
-            vec!["git status", "cargo build"]
-        );
-    }
-
-    #[test]
-    fn test_split_perms_lone_cr_still_splits() {
-        assert_eq!(
-            split_for_permissions("git status\rrm -rf ~"),
-            vec!["git status", "rm -rf ~"]
-        );
-        // A CRLF pair still splits exactly once, not twice.
-        assert_eq!(
-            split_for_permissions("git status\r\ncargo build"),
-            vec!["git status", "cargo build"]
-        );
-    }
-
-    #[test]
-    fn test_split_perms_lone_cr_inside_quotes_not_split() {
-        assert_eq!(
-            split_for_permissions("echo 'foo\rbar'"),
-            vec!["echo 'foo\rbar'"]
-        );
-    }
-
-    #[test]
-    fn test_split_perms_background_ampersand() {
-        assert_eq!(
-            split_for_permissions("git status & rm -rf ~"),
-            vec!["git status", "rm -rf ~"]
-        );
-        assert_eq!(split_for_permissions("sleep 1 &"), vec!["sleep 1"]);
-    }
-
-    #[test]
-    fn test_split_perms_subshell() {
-        assert_eq!(
-            split_for_permissions("(git status; cargo build)"),
-            vec!["git status", "cargo build"]
-        );
-        assert_eq!(split_for_permissions("((a; b); c)"), vec!["a", "b", "c"]);
-    }
-
-    #[test]
-    fn test_split_perms_truncates_at_redirect() {
-        assert_eq!(split_for_permissions("git status 2>&1"), vec!["git status"]);
-        assert_eq!(split_for_permissions("git log > /tmp/x"), vec!["git log"]);
-        assert_eq!(
-            split_for_permissions("git push --force 2>&1"),
-            vec!["git push --force"]
-        );
-    }
-
-    #[test]
-    fn test_split_perms_newline_inside_quotes_not_split() {
-        let segments = split_for_permissions("echo 'line1\nline2'");
-        assert_eq!(segments.len(), 1);
-        assert!(segments[0].starts_with("echo"));
-    }
-
-    #[test]
-    fn test_split_perms_empty() {
-        assert!(split_for_permissions("").is_empty());
-        assert!(split_for_permissions("   ").is_empty());
-    }
 
     #[test]
     fn test_tokenize_with_newlines_emits_operator_outside_quotes_only() {

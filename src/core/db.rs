@@ -101,8 +101,8 @@ pub(crate) struct Schema<'a, V> {
     /// One step per version, in order. A new schema change is a new step, and a
     /// released step never changes the schema it produces: a gated open never
     /// runs it again on a database stamped at its version. Every step must stay
-    /// idempotent: `rtk init` replays all of them, in order, on a database at
-    /// any version, including one stamped by a newer build.
+    /// idempotent: `MigrationMode::Always` replays all of them, in order, on a
+    /// database at any version, including one stamped by a newer build.
     pub steps: &'a [(V, Migration)],
 }
 
@@ -119,10 +119,11 @@ impl<V> Schema<'_, V> {
     }
 
     /// What to tell the user about `what` a database at its stamp lacks. The steps
-    /// the stamp covers do not run again on a normal open, only under `rtk init`.
+    /// the stamp covers do not run again on a normal open, so only a new file
+    /// brings the missing part back.
     pub(crate) fn repair_hint(&self, what: &str) -> String {
         format!(
-            "rtk: {} database looks corrupted ({what}). Run `rtk init` to recreate it.",
+            "rtk: {} database looks corrupted ({what}). Delete it to recreate it.",
             self.label()
         )
     }
@@ -156,17 +157,6 @@ impl std::fmt::Display for NotUpgraded {
 
 impl std::error::Error for NotUpgraded {}
 
-/// Whether a statement failed on what a failed step would have created.
-pub(crate) fn lacks_what_was_not_upgraded(err: &anyhow::Error) -> bool {
-    err.chain().any(|cause| cause.is::<NotUpgraded>())
-}
-
-/// Whether a write failed for a reason that holds for every write on this database:
-/// it lacks what a failed step would have created, or it cannot be written at all.
-pub(crate) fn every_write_would_fail(err: &anyhow::Error) -> bool {
-    lacks_what_was_not_upgraded(err) || sqlite_reported(err, rusqlite::ErrorCode::ReadOnly)
-}
-
 /// Whether SQLite gave `code` for a failure in `err`'s chain.
 fn sqlite_reported(err: &anyhow::Error, code: rusqlite::ErrorCode) -> bool {
     err.chain().any(|cause| {
@@ -178,9 +168,7 @@ fn sqlite_reported(err: &anyhow::Error, code: rusqlite::ErrorCode) -> bool {
 }
 
 /// Whether to gate schema migrations behind `user_version` (the hot-path
-/// default) or always re-run them (used by `rtk init`, which isn't a hot path
-/// and wants to self-heal a dropped/corrupted table — see
-/// `tracking::ensure_schema_fresh`).
+/// default) or always re-run them.
 pub(crate) enum MigrationMode {
     GatedByVersion,
     Always,
@@ -198,7 +186,7 @@ pub(crate) struct Opened {
 /// Open (creating if needed) the `schema` database at `path`, apply pragmas, and
 /// run its steps per `mode`. A step that fails does not fail a gated open: see
 /// [`Opened::behind`]. Refusing a file that is not this database's stays an error,
-/// and so does a failed step in `Always` mode (`rtk init`).
+/// and so does a failed step in `Always` mode.
 pub(crate) fn open_and_migrate<V: Version>(
     path: &Path,
     schema: &Schema<V>,
@@ -579,7 +567,7 @@ fn names_missing_object(msg: &str) -> bool {
         || msg.contains("has no column named")
 }
 
-/// The message of [`missing_object`] when what is missing is a table, which `rtk init`
+/// The message of [`missing_object`] when what is missing is a table, which a new database
 /// brings back. An error that [`Schema::explain_missing`] explained has no such cause.
 pub(crate) fn missing_table(err: &anyhow::Error) -> Option<&str> {
     missing_object(err).filter(|msg| msg.contains("no such table"))
@@ -686,7 +674,7 @@ fn run_steps<V: Version>(
         // The hot-path gate: on a current database the one read of the tag and the
         // stamp is the only cost. A step at or below the stamp was applied before the
         // stamp reached it, and a stamp lowered afterwards (an older build's
-        // `rtk init`) only makes a later open replay it, so it needs no lock.
+        // full replay) only makes a later open replay it, so it needs no lock.
         if gated && seen >= version_number {
             continue;
         }
@@ -1721,48 +1709,6 @@ mod tests {
     }
 
     #[test]
-    fn test_a_write_that_could_never_work_is_told_from_one_that_failed() {
-        let conn = Connection::open_in_memory().expect("open should succeed");
-        conn.execute_batch("CREATE TABLE kept (x INTEGER)")
-            .expect("the table should be created");
-        let schema = schema(OWNED, false);
-
-        let missing = conn
-            .execute("DELETE FROM absent", [])
-            .expect_err("no table");
-        assert!(every_write_would_fail(
-            &schema.explain_missing(missing.into(), Some("disk full"))
-        ));
-
-        let missing = conn
-            .execute("DELETE FROM absent", [])
-            .expect_err("no table");
-        assert!(
-            !every_write_would_fail(&schema.explain_missing(missing.into(), None)),
-            "a database at its stamp should have the table"
-        );
-
-        conn.execute_batch(
-            "CREATE TRIGGER refuse BEFORE INSERT ON kept
-             BEGIN SELECT RAISE(ABORT, 'refused'); END;",
-        )
-        .expect("the trigger should be created");
-        let refused = conn
-            .execute("INSERT INTO kept VALUES (1)", [])
-            .expect_err("the trigger refuses it");
-        assert!(!every_write_would_fail(&refused.into()));
-
-        conn.pragma_update(None, "query_only", true)
-            .expect("query_only should be settable");
-        let read_only = conn
-            .execute("DELETE FROM kept", [])
-            .expect_err("the connection is read-only");
-        assert!(every_write_would_fail(
-            &anyhow::Error::from(read_only).context("Failed to log")
-        ));
-    }
-
-    #[test]
     fn test_only_a_missing_table_is_a_missing_table() {
         let conn = Connection::open_in_memory().expect("open should succeed");
         conn.execute_batch("CREATE TABLE present (x INTEGER)")
@@ -2219,7 +2165,7 @@ mod tests {
         let tmp = crate::core::test_isolation::tempdir();
         let path = stale_db(tmp.path());
         let err = open_and_migrate(&path, &schema(FAILS_SECOND, false), MigrationMode::Always)
-            .expect_err("rtk init reports it");
+            .expect_err("a full replay reports it");
         assert!(format!("{err:#}").contains("step failed"), "{err:#}");
     }
 

@@ -239,7 +239,7 @@ fn query<T>(opened: &Opened, f: impl FnOnce(&Connection) -> Result<T>) -> Result
 }
 
 /// Tells the user when `err` is the store lacking a table its stamp covers, which only
-/// `rtk init` brings back, and only while recall is enabled.
+/// a new store brings back, and only while recall is enabled.
 fn hint_missing_table(cfg: &RetrieverConfig, err: &anyhow::Error) {
     if recovery_disabled_by_env() || cfg.mode == RecoveryMode::Disabled {
         return;
@@ -303,19 +303,6 @@ fn with_existing<T>(
     f: impl FnOnce(&Connection) -> Result<T>,
 ) -> Result<Option<T>> {
     with_cached(db_path(cfg)?, open_existing_path, f)
-}
-
-/// Re-applies every step to a store that exists, for `rtk init`: the gated
-/// path skips steps the stamp covers, so a table dropped by hand comes back
-/// only here. A store that does not exist is not created, and there is none
-/// where the platform gives no data directory. Does nothing while recall is
-/// disabled (`RTK_RECALL=0`, `RTK_TEE=0` or `retriever.mode = "disabled"`). A
-/// configuration that cannot be loaded is an error and the store is left alone:
-/// its defaults would turn a disabled recall back on.
-pub fn ensure_schema_fresh() -> Result<()> {
-    let config = Config::load()
-        .context("Failed to load the configuration, so the recall store is left alone")?;
-    ensure_schema_fresh_with(&config.retriever)
 }
 
 fn ensure_schema_fresh_with(cfg: &RetrieverConfig) -> Result<()> {
@@ -2058,20 +2045,13 @@ mod tests {
         assert_eq!((tee.elisions, tee.recalls), (1, 1));
     }
 
-    /// The recall and tracking schemas on one file: `Tracker::new` and
-    /// `ensure_schema_fresh` run under `RTK_DB_PATH`.
+    /// The recall and tracking schemas on one file: `Tracker::new` runs under
+    /// `RTK_DB_PATH`.
     fn tracker_error(path: &std::path::Path) -> anyhow::Error {
         user_env::with_path("RTK_DB_PATH", Some(path), || {
-            match (
-                tracking::Tracker::new().map(|_| ()),
-                tracking::ensure_schema_fresh(),
-            ) {
-                (Err(gated), Err(always)) => {
-                    assert_eq!(format!("{gated:#}"), format!("{always:#}"));
-                    gated
-                }
-                (gated, always) => panic!("both modes should refuse: {gated:?} {always:?}"),
-            }
+            tracking::Tracker::new()
+                .map(|_| ())
+                .expect_err("the tracker should refuse")
         })
     }
 
@@ -2359,40 +2339,6 @@ mod tests {
     }
 
     #[test]
-    fn test_init_leaves_the_store_alone_when_the_configuration_cannot_be_loaded() {
-        use crate::core::user_dirs;
-
-        let dir = crate::core::test_isolation::tempdir();
-        let cfg = temp_cfg(dir.path());
-        let path = db_path(&cfg).expect("path resolves");
-        store_without_tee_reads(&cfg);
-        // A broken configuration, which `Config::load` rejects and a default
-        // would have read as "recall enabled". The user directories are this
-        // test's own, so the file is seen by no other test.
-        let outcome = crate::core::test_isolation::with_root(dir.path(), || {
-            let config_dir = user_dirs::config().expect("a test build has a config dir");
-            std::fs::create_dir_all(&config_dir).expect("config dir should be created");
-            std::fs::write(
-                config_dir.join("config.toml"),
-                "[retriever\nmode = \"disabled\"\n",
-            )
-            .expect("config should be written");
-            user_env::with_path("RTK_RECALL_DB", Some(&path), ensure_schema_fresh)
-        });
-
-        let err = outcome.expect_err("an unreadable configuration is reported");
-        assert!(
-            format!("{err:#}").contains("Failed to load the configuration"),
-            "{err:#}"
-        );
-        let conn = Connection::open(&path).expect("open should succeed");
-        assert!(
-            !db::table_exists(&conn, "tee_reads"),
-            "the store is left alone"
-        );
-    }
-
-    #[test]
     fn test_init_does_nothing_while_recall_is_disabled() {
         let dir = crate::core::test_isolation::tempdir();
         let cfg = temp_cfg(dir.path());
@@ -2652,7 +2598,7 @@ mod tests {
         let path = db_path(&cfg).expect("path resolves");
 
         ensure_schema_fresh_with(&cfg).expect("a missing store is not an error");
-        assert!(!path.exists(), "rtk init must not create the store");
+        assert!(!path.exists(), "a replay must not create the store");
 
         store_without_tee_reads(&cfg);
         ensure_schema_fresh_with(&cfg).expect("the replay should succeed");

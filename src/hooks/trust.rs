@@ -11,12 +11,13 @@
 //! - Content changes invalidate trust (re-review required)
 //! - `RTK_TRUST_PROJECT_FILTERS=1` overrides for CI pipelines
 
-use super::integrity;
 use crate::core::constants::TRUSTED_FILTERS_JSON;
 use crate::core::user_dirs;
 use crate::core::user_env;
 use anyhow::{Context, Result};
+use base16ct::HexDisplay;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -96,6 +97,13 @@ fn canonical_key(filter_path: &Path) -> Result<String> {
 /// Priority: env var > hash match > untrusted.
 /// All errors are soft — if anything fails, returns Untrusted (fail-secure).
 #[cfg_attr(not(test), allow(dead_code))]
+/// Compute SHA-256 of an in-memory byte buffer, returned as lowercase hex.
+pub fn compute_hash_bytes(content: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(content);
+    format!("{:x}", HexDisplay(&hasher.finalize()))
+}
+
 pub fn check_trust(filter_path: &Path) -> Result<TrustStatus> {
     check_trust_with_content(filter_path).map(|(status, _)| status)
 }
@@ -141,7 +149,7 @@ pub fn check_trust_with_content(filter_path: &Path) -> Result<(TrustStatus, Opti
         None => return Ok((TrustStatus::Untrusted, None)),
     };
 
-    let actual_hash = integrity::compute_hash_bytes(&bytes);
+    let actual_hash = compute_hash_bytes(&bytes);
 
     if actual_hash == entry.sha256 {
         match String::from_utf8(bytes) {
@@ -296,7 +304,7 @@ pub fn run_trust(list: bool, yes: bool) -> Result<()> {
             eprintln!("  Not enabled — re-run `rtk trust --yes` to trust non-interactively.");
             continue;
         }
-        let hash = crate::hooks::integrity::compute_hash_bytes(&bytes);
+        let hash = compute_hash_bytes(&bytes);
         trust_filter_with_hash(&filter_path, &hash)?;
         enabled_any = true;
         eprintln!("  Enabled — revoke with `rtk untrust`.");
@@ -421,7 +429,7 @@ mod tests {
             None => return Ok(TrustStatus::Untrusted),
         };
 
-        let actual_hash = integrity::compute_hash(filter_path)?;
+        let actual_hash = compute_hash_bytes(&std::fs::read(filter_path)?);
 
         if actual_hash == entry.sha256 {
             Ok(TrustStatus::Trusted)
@@ -435,7 +443,7 @@ mod tests {
 
     fn trust_with_store(filter_path: &Path, store_file: &Path) -> Result<()> {
         let key = canonical_key(filter_path)?;
-        let hash = integrity::compute_hash(filter_path)?;
+        let hash = compute_hash_bytes(&std::fs::read(filter_path)?);
 
         let mut store: TrustStore = if store_file.exists() {
             let content = std::fs::read_to_string(store_file)?;

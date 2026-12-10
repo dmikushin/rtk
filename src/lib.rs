@@ -30,40 +30,9 @@ use cmds::system::{
 
 use anyhow::{Context, Result};
 use clap::error::ErrorKind;
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-
-/// Target agent for hook installation.
-#[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
-pub enum AgentTarget {
-    /// Claude Code (default)
-    Claude,
-    /// Cursor Agent (editor and CLI)
-    Cursor,
-    /// Trae IDE
-    Trae,
-    /// Windsurf IDE (Cascade)
-    Windsurf,
-    /// Cline / Roo Code (VS Code)
-    Cline,
-    /// Kilo Code
-    Kilocode,
-    /// Google Antigravity
-    Antigravity,
-    /// Kimi AI
-    Kimi,
-    /// Pi coding agent
-    Pi,
-    /// Hermes CLI
-    Hermes,
-    /// Factory Droid CLI
-    Droid,
-    /// Mistral Vibe CLI
-    Vibe,
-    /// Oh My Pi (OMP)
-    Omp,
-}
 
 #[derive(Parser)]
 #[command(
@@ -463,68 +432,6 @@ enum Commands {
         extra_args: Vec<String>,
     },
 
-    /// Initialize rtk instructions for assistant CLI usage
-    Init {
-        /// Add to global assistant config directory instead of local project file
-        #[arg(short, long)]
-        global: bool,
-
-        /// Install OpenCode plugin (in addition to Claude Code)
-        #[arg(long)]
-        opencode: bool,
-
-        /// Initialize for Gemini CLI instead of Claude Code
-        #[arg(long)]
-        gemini: bool,
-
-        /// Target agent to install hooks for (default: claude)
-        #[arg(long, value_enum)]
-        agent: Option<AgentTarget>,
-
-        /// Show current configuration
-        #[arg(long)]
-        show: bool,
-
-        /// Inject full instructions into CLAUDE.md (legacy mode)
-        #[arg(long = "claude-md", group = "mode")]
-        claude_md: bool,
-
-        /// Hook only, no RTK.md
-        #[arg(long = "hook-only", group = "mode")]
-        hook_only: bool,
-
-        /// Apply supported init changes without prompting
-        #[arg(long = "auto-patch", group = "patch")]
-        auto_patch: bool,
-
-        /// Skip optional init prompts and leave protected content unchanged
-        #[arg(long = "no-patch", group = "patch")]
-        no_patch: bool,
-
-        /// Trust and enable detected custom filters without prompting
-        #[arg(long = "trust-filters", group = "trust")]
-        trust_filters: bool,
-
-        /// Leave detected custom filters disabled without prompting
-        #[arg(long = "no-trust-filters", group = "trust")]
-        no_trust_filters: bool,
-
-        /// Remove RTK artifacts for the selected assistant mode
-        #[arg(long)]
-        uninstall: bool,
-
-        /// Target Codex CLI (uses PreToolUse hook + AGENTS.md + RTK.md)
-        #[arg(long)]
-        codex: bool,
-
-        /// Install GitHub Copilot integration (VS Code + CLI)
-        #[arg(long)]
-        copilot: bool,
-        /// Preview changes without writing any files (combine with -v to show content)
-        #[arg(long = "dry-run", conflicts_with = "show")]
-        dry_run: bool,
-    },
-
     /// Download with compact output (strips progress bars)
     Wget {
         /// URL to download
@@ -761,7 +668,7 @@ enum Commands {
     /// Revoke trust for project-local TOML filters
     Untrust,
 
-    /// Verify hook integrity and run TOML filter inline tests
+    /// Run TOML filter inline tests
     Verify {
         /// Run tests only for this filter name
         #[arg(long)]
@@ -946,246 +853,23 @@ enum Commands {
         args: Vec<String>,
     },
 
-    /// Show hook rewrite audit metrics (requires RTK_HOOK_AUDIT=1)
-    #[command(name = "hook-audit")]
-    HookAudit {
-        /// Show entries from last N days (0 = all time)
-        #[arg(short, long, default_value = "7")]
-        since: u64,
-    },
-
-    /// Rewrite a raw command to its RTK equivalent (single source of truth for hooks)
+    /// Rewrite a raw command to its RTK equivalent
     ///
-    /// Exit codes (a hook must handle all four). The rules are Claude Code's
-    /// permission rules, checked against every command in a chain.
-    ///
-    /// 0 - rewrite printed, allow rules cover every command: the hook may
-    /// auto-allow it. RTK_REWRITE_HOST=openclaw, for a delegate that gates
-    /// commands itself, turns every 3 but an ask rule's into 0, so a hook that
-    /// auto-allows on 0 runs rtk with that variable unset.
+    /// 0 - the rewrite is printed: run it instead of the command.
     ///
     /// 1 - nothing printed, no rewrite (no RTK equivalent, nothing left to
-    /// rewrite, a command excluded in config, a construct RTK does not
-    /// rewrite such as `$(...)` or a file redirect, a deny rule matched
-    /// inside a shell wrapper's script, or an ask seen only once a line
-    /// continuation is joined): run the command unchanged.
+    /// rewrite, a command excluded in config, or a construct RTK does not
+    /// rewrite such as `$(...)` or a file redirect): run the command unchanged.
     ///
-    /// 2 - a deny matched (checked before anything else). Nothing printed: a
-    /// deny rule, defer to the agent's own deny. A message printed: an rtk
-    /// pipeline rule denied or routed the command, block it with that message.
+    /// A command already in RTK form can come back as itself under 0.
     ///
-    /// 3 - rewrite printed, an ask rule matched or allow rules do not cover
-    /// every command, including when there are no rules at all: use the
-    /// rewrite and defer approval to the host.
-    ///
-    /// Compare the rewrite with the original: a command already in RTK form can
-    /// come back as itself under 0 or 3.
-    ///
-    /// Exit 3 is still a rewrite, so `REWRITTEN=$(rtk rewrite -- "$CMD") || exit 0` drops it.
-    ///
-    /// See hooks/claude/rtk-rewrite.sh in the RTK repository for reference handling.
+    /// End the options with `--`: `rtk rewrite -- "$CMD"`, so a command that
+    /// reads as an option of `rtk rewrite` (`--help`) is a command to look up.
     Rewrite {
         /// Raw command to rewrite (e.g. "git status", "cargo test && git push")
         /// Accepts multiple args: `rtk rewrite ls -al` is equivalent to `rtk rewrite "ls -al"`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
-    },
-
-    /// Hook processors for LLM CLI tools (Gemini CLI, Copilot, etc.)
-    Hook {
-        #[command(subcommand)]
-        command: HookCommands,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum PipelineCommands {
-    /// Print the resolved pipeline (or a built-in literal: rtk:default, rtk:posthook, ...)
-    Show {
-        /// Built-in pipeline name to print verbatim
-        name: Option<String>,
-    },
-    /// Validate every pipeline file; exits non-zero on errors
-    Validate,
-    /// Explain what fires for a given agent/tool/format and why
-    Explain {
-        /// Agent to explain for (claude-code, cursor, cline, ...)
-        #[arg(long, default_value = "claude-code")]
-        agent: String,
-        /// Tool name (Bash, Read, Grep, WebFetch, ...) [default: Bash, or Read with --file]
-        #[arg(long)]
-        tool: Option<String>,
-        /// File path, for the before_tool.read conditions (file_lines, extension, ...)
-        #[arg(long)]
-        file: Option<std::path::PathBuf>,
-        /// With --file: simulate a ranged read (offset/limit given) rather than a whole-file read
-        #[arg(long)]
-        ranged: bool,
-        /// Content format (term, json, web, matches, lockfile)
-        #[arg(long)]
-        format: Option<String>,
-        /// Command line, for command_* conditions
-        #[arg(long)]
-        command: Option<String>,
-        /// Explain the most recent decision from the log instead
-        #[arg(long)]
-        last: bool,
-    },
-    /// Check every loaded pipeline file: parse, resolve, validate
-    Test,
-    /// Run the resolved chain over a local file and report before/after tokens
-    Bench {
-        /// File to run through the pipeline
-        file: std::path::PathBuf,
-    },
-    /// Show the last recorded pipeline load problem, if any
-    Status,
-    /// Share a pipeline: a clean card in the terminal, markdown when piped or with --md
-    Share {
-        #[command(subcommand)]
-        action: Option<ShareCommands>,
-        /// Pipeline to share (a built-in name or your active pipeline's name) [default: the active pipeline]
-        name: Option<String>,
-        /// Print the paste-ready markdown card even on a terminal
-        #[arg(long)]
-        md: bool,
-        /// Publish the card as a public GitHub gist (needs the `gh` CLI) and print the install URL
-        #[arg(long)]
-        gist: bool,
-        /// Publish even if the pre-flight scan flags possible secrets or private paths
-        #[arg(long)]
-        force: bool,
-    },
-    /// Adopt a shared pipeline: validate it, install it, and report what it needs
-    Add {
-        /// A file path, `github:<owner>/<repo>`, an http(s) URL, or `-` for stdin
-        source: String,
-        /// Name to install under [default: the pipeline's own name, or the file stem]
-        #[arg(long)]
-        name: Option<String>,
-        /// Replace an already-installed pipeline of the same name
-        #[arg(long)]
-        force: bool,
-        /// Install into the shadow slot: measured on your sessions, applied to nothing
-        #[arg(long)]
-        shadow: bool,
-    },
-    /// Promote a shadow-installed pipeline to live, or --discard it
-    Promote {
-        /// Pipeline name (see `rtk pipeline add` with `try silently`)
-        name: String,
-        /// Delete the shadow install instead of promoting it
-        #[arg(long)]
-        discard: bool,
-        /// Promote without the interactive confirmation
-        #[arg(long)]
-        force: bool,
-    },
-    /// Find shared pipelines on GitHub (topic rtk-pipeline; stars are the leaderboard)
-    Search {
-        /// Free-text filter added to the topic search
-        query: Option<String>,
-    },
-    /// Shadow-evaluate an installed pipeline on your live sessions (changes nothing)
-    Eval {
-        /// Installed pipeline name (see `rtk pipeline add`)
-        name: String,
-        /// Start collecting measurements for this candidate
-        #[arg(long, conflicts_with = "stop")]
-        start: bool,
-        /// Stop collecting
-        #[arg(long)]
-        stop: bool,
-    },
-    /// The opt-in decision log: decisions and commands, never content
-    Log {
-        #[command(subcommand)]
-        action: PipelineLogCommands,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum ShareCommands {
-    /// Publish this pipeline publicly — interactive: GitHub repo (recommended) or gist
-    Publish {
-        /// Pipeline to publish [default: the active pipeline]
-        name: Option<String>,
-        /// Publish even if the pre-flight scan flags possible secrets or private paths
-        #[arg(long)]
-        force: bool,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum PipelineLogCommands {
-    /// Enable the decision log
-    On,
-    /// Disable the decision log
-    Off,
-    /// Print the most recent entries
-    Tail {
-        #[arg(long, default_value_t = 20)]
-        limit: usize,
-    },
-    /// Print entries, optionally filtered by rule name
-    Show {
-        #[arg(long)]
-        rule: Option<String>,
-        #[arg(long, default_value_t = 50)]
-        limit: usize,
-    },
-}
-
-#[derive(Debug, Subcommand)]
-enum MethodsCommands {
-    /// List every registered method with its MethodInfo contract
-    List,
-}
-
-#[derive(Debug, Subcommand)]
-enum TasksCommands {
-    /// List every configured task with its kind and upstream
-    List,
-}
-
-#[derive(Debug, Subcommand)]
-enum HookCommands {
-    /// Process Claude Code PreToolUse hook (reads JSON from stdin)
-    Claude,
-    /// Process Trae PreToolUse hook (reads JSON from stdin)
-    Trae,
-    /// Process Codex CLI PreToolUse hook (reads JSON from stdin)
-    Codex,
-    /// Process Cursor Agent hook (reads JSON from stdin)
-    Cursor,
-    /// Process Gemini CLI BeforeTool hook (reads JSON from stdin)
-    Gemini,
-    /// Process Copilot preToolUse hook (VS Code + Copilot CLI, reads JSON from stdin)
-    Copilot,
-    /// Process Factory Droid PreToolUse hook (reads JSON from stdin)
-    Droid,
-    /// Process Google Antigravity PreToolUse hook (reads JSON from stdin)
-    Antigravity,
-    /// Process Mistral Vibe CLI pre_tool hook (reads JSON from stdin)
-    Vibe,
-    /// Answer for OpenCode's plugin: the rewrite as JSON, or `{}` when
-    /// rewriting would change what OpenCode's own permission rules decide
-    Opencode {
-        /// Active OpenCode agent, when its rules scope permissions by one
-        #[arg(long)]
-        agent: Option<String>,
-        /// Raw command to judge and rewrite
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        args: Vec<String>,
-    },
-    /// Check how a command would be rewritten by the hook engine (dry-run)
-    Check {
-        /// Target agent
-        #[arg(long, default_value = "claude")]
-        agent: String,
-        /// Command to check
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
-        command: Vec<String>,
     },
 }
 
@@ -1692,22 +1376,6 @@ fn run_bunx_tool(args: &[String], verbose: u8, skip_env: bool) -> Result<i32> {
     }
 }
 
-/// `awareness.level` for `rtk init`. A malformed config.toml falls back to `default` with a
-/// warning instead of silently installing the wrong awareness file.
-fn configured_awareness_level() -> core::config::AwarenessLevel {
-    match core::config::Config::load() {
-        Ok(config) => config.awareness.level,
-        Err(e) => {
-            let reason = e.to_string();
-            let first_line = reason.lines().next().unwrap_or("unreadable");
-            eprintln!(
-                "rtk: warning: could not read config.toml ({first_line}); using awareness.level = \"default\""
-            );
-            core::config::AwarenessLevel::default()
-        }
-    }
-}
-
 /// True when `cmd` hands its arguments to a native binary.
 ///
 /// `has_subcommands` stands in for `external_subcommand`, which clap only infers inside
@@ -1773,10 +1441,6 @@ fn run_fallback(parse_error: clap::Error) -> Result<i32> {
     if core::constants::RTK_META_COMMANDS.contains(&args[0].as_str()) {
         parse_error.exit();
     }
-
-    // Fallbacks execute tools too, including TOML filters and typed commands
-    // whose native arguments clap rejects. Keep meta diagnostics above the gate.
-    hooks::integrity::runtime_check()?;
 
     // Dynamic task subcommands: `rtk bulk-read ...` resolves from
     // the active pipeline before anything falls back to raw execution.
@@ -2200,53 +1864,6 @@ pub fn entry() -> i32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn uninstall_init_dispatch<UninstallHermes, UninstallStandard>(
-    agent: Option<AgentTarget>,
-    global: bool,
-    gemini: bool,
-    codex: bool,
-    patch_mode: hooks::init::PatchMode,
-    ctx: hooks::init::InitContext,
-    uninstall_hermes: UninstallHermes,
-    uninstall_standard: UninstallStandard,
-) -> Result<i32>
-where
-    UninstallHermes: FnOnce(hooks::init::InitContext) -> Result<()>,
-    UninstallStandard: FnOnce(
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        bool,
-        hooks::init::PatchMode,
-        hooks::init::InitContext,
-    ) -> Result<i32>,
-{
-    if agent == Some(AgentTarget::Hermes) {
-        uninstall_hermes(ctx)?;
-        Ok(0)
-    } else if agent == Some(AgentTarget::Trae) {
-        hooks::init::uninstall_trae_mode(global, ctx)?;
-        Ok(0)
-    } else if agent == Some(AgentTarget::Antigravity) {
-        hooks::init::uninstall_antigravity_mode(global, ctx)?;
-        Ok(0)
-    } else if agent == Some(AgentTarget::Droid) {
-        hooks::init::uninstall_droid(global, ctx)?;
-        Ok(0)
-    } else if agent == Some(AgentTarget::Vibe) {
-        hooks::init::uninstall_vibe(ctx)?;
-        Ok(0)
-    } else {
-        let cursor = agent == Some(AgentTarget::Cursor);
-        let pi = agent == Some(AgentTarget::Pi);
-        let omp = agent == Some(AgentTarget::Omp);
-        uninstall_standard(global, gemini, codex, cursor, pi, omp, patch_mode, ctx)
-    }
-}
-
 fn is_native_test_expression(command: &[String]) -> bool {
     match command.first().map(String::as_str) {
         // `!` and `(` are shell syntax too, so they only mark a native
@@ -2357,27 +1974,6 @@ fn run_cli() -> Result<i32> {
             return run_fallback(e);
         }
     };
-
-    // Warn if installed hook is outdated/missing (1/day, non-blocking).
-    // Skip for Gain (shows its own inline warning), Init/Verify (manage the
-    // hook themselves), and Hook: its stderr lands in the agent's hook
-    // stream, and the parse behind the check has no place on the hook path.
-    if !matches!(
-        cli.command,
-        Commands::Gain(..)
-            | Commands::Init { .. }
-            | Commands::Verify { .. }
-            | Commands::Hook { .. }
-    ) {
-        hooks::hook_check::maybe_warn();
-    }
-
-    // Runtime integrity check for operational commands.
-    // Meta commands (init, gain, verify, config, etc.) skip the check
-    // because they don't go through the hook pipeline.
-    if is_operational_command(&cli.command) {
-        hooks::integrity::runtime_check()?;
-    }
 
     let code = match cli.command {
         Commands::Ls { args } => ls::run(&args, cli.verbose)?,
@@ -2840,126 +2436,6 @@ fn run_cli() -> Result<i32> {
             search::run(search::Engine::Rg, 80, 200, false, &extra_args, cli.verbose)?
         }
 
-        Commands::Init {
-            global,
-            opencode,
-            gemini,
-            agent,
-            show,
-            claude_md,
-            hook_only,
-            auto_patch,
-            no_patch,
-            trust_filters,
-            no_trust_filters,
-            uninstall,
-            codex,
-            copilot,
-            dry_run,
-        } => {
-            let ctx = hooks::init::InitContext {
-                verbose: cli.verbose,
-                dry_run,
-                awareness: if show || uninstall {
-                    core::config::AwarenessLevel::default()
-                } else {
-                    configured_awareness_level()
-                },
-            };
-            let patch_mode = if auto_patch {
-                hooks::init::PatchMode::Auto
-            } else if no_patch {
-                hooks::init::PatchMode::Skip
-            } else {
-                hooks::init::PatchMode::Ask
-            };
-            if show {
-                hooks::init::show_config(codex, agent == Some(AgentTarget::Omp))?;
-            } else if uninstall && copilot {
-                if global {
-                    hooks::init::uninstall_copilot_global(ctx)?;
-                } else {
-                    hooks::init::uninstall_copilot(ctx)?;
-                }
-            } else if uninstall {
-                return uninstall_init_dispatch(
-                    agent,
-                    global,
-                    gemini,
-                    codex,
-                    patch_mode,
-                    ctx,
-                    hooks::init::uninstall_hermes,
-                    hooks::init::uninstall_with_patch_mode,
-                );
-            } else if gemini {
-                hooks::init::run_gemini(global, hook_only, patch_mode, ctx)?;
-            } else if copilot {
-                if global {
-                    hooks::init::run_copilot_global(ctx)?;
-                } else {
-                    hooks::init::run_copilot(ctx)?;
-                }
-            } else if agent == Some(AgentTarget::Pi) {
-                hooks::init::run_pi_mode_with_patch_mode(global, patch_mode, ctx)?
-            } else if agent == Some(AgentTarget::Trae) {
-                hooks::init::run_trae_mode(global, ctx)?
-            } else if agent == Some(AgentTarget::Omp) {
-                hooks::init::run_omp_mode_with_patch_mode(global, patch_mode, ctx)?
-            } else if agent == Some(AgentTarget::Kilocode) {
-                if global {
-                    anyhow::bail!("Kilo Code is project-scoped. Use: rtk init --agent kilocode");
-                }
-                hooks::init::run_kilocode_mode(ctx)?;
-            } else if agent == Some(AgentTarget::Antigravity) {
-                hooks::init::run_antigravity_mode(global, ctx)?;
-            } else if agent == Some(AgentTarget::Kimi) {
-                if global {
-                    anyhow::bail!("Kimi AI is project-scoped. Use: rtk init --agent kimi");
-                }
-                hooks::init::run_kimi_mode(ctx)?;
-            } else if agent == Some(AgentTarget::Hermes) {
-                hooks::init::run_hermes_mode(ctx)?;
-            } else if agent == Some(AgentTarget::Droid) {
-                hooks::init::run_droid_mode(global, ctx)?;
-            } else if agent == Some(AgentTarget::Vibe) {
-                hooks::init::run_vibe_mode(global, hook_only, patch_mode, ctx)?;
-            } else {
-                let install_opencode = opencode;
-                let install_cursor = agent == Some(AgentTarget::Cursor);
-                let install_windsurf = agent == Some(AgentTarget::Windsurf);
-                let install_cline = agent == Some(AgentTarget::Cline);
-                // Sibling agents (Cursor, Windsurf, Cline) fall through to this
-                // shared init path; only the default (no --agent) or an explicit
-                // Claude target should install Claude Code files. Without this
-                // guard, `rtk init -g --agent cursor` writes into ~/.claude (#2097).
-                let install_claude = !install_cursor && !install_windsurf && !install_cline;
-
-                hooks::init::run(
-                    global,
-                    install_claude,
-                    install_opencode,
-                    install_cursor,
-                    install_windsurf,
-                    install_cline,
-                    claude_md,
-                    hook_only,
-                    codex,
-                    patch_mode,
-                    ctx,
-                )?;
-                let filter_trust = if trust_filters {
-                    hooks::init::FilterTrust::Trust
-                } else if no_trust_filters || auto_patch {
-                    hooks::init::FilterTrust::Skip
-                } else {
-                    hooks::init::FilterTrust::Ask
-                };
-                hooks::init::finalize_filter_trust(global, dry_run, filter_trust)?;
-            }
-            0
-        }
-
         Commands::Wget { url, output, args } => {
             if output.as_deref() == Some("-") {
                 wget_cmd::run_stdout(&url, &args, cli.verbose)?
@@ -3324,86 +2800,6 @@ fn run_cli() -> Result<i32> {
 
         Commands::Mvnd { args } => mvn_cmd::run_daemon(&args, cli.verbose)?,
 
-        Commands::HookAudit { since } => {
-            hooks::hook_audit_cmd::run(since, cli.verbose)?;
-            0
-        }
-
-        Commands::Hook { command } => match command {
-            HookCommands::Claude => {
-                hooks::hook_cmd::run_claude()?;
-                0
-            }
-            HookCommands::Trae => {
-                hooks::hook_cmd::run_trae()?;
-                0
-            }
-            HookCommands::Codex => {
-                hooks::hook_cmd::run_codex()?;
-                0
-            }
-            HookCommands::Cursor => {
-                hooks::hook_cmd::run_cursor()?;
-                0
-            }
-            HookCommands::Gemini => {
-                hooks::hook_cmd::run_gemini()?;
-                0
-            }
-            HookCommands::Copilot => {
-                hooks::hook_cmd::run_copilot()?;
-                0
-            }
-            HookCommands::Droid => {
-                hooks::hook_cmd::run_droid()?;
-                0
-            }
-            HookCommands::Antigravity => {
-                hooks::hook_cmd::run_antigravity()?;
-                0
-            }
-            HookCommands::Vibe => {
-                hooks::hook_cmd::run_vibe()?;
-                0
-            }
-            HookCommands::Opencode { agent, args } => {
-                hooks::hook_cmd::run_opencode(&args.join(" "), agent.as_deref())?;
-                0
-            }
-            HookCommands::Check { agent, command } => {
-                // Answers the same question the hooks answer, through the same
-                // decision (`hooks::decision`) — not just "does a rewrite rule
-                // match?". Checking the rule alone reported a rewrite for
-                // command substitutions, file redirects and heredocs that both
-                // hook paths refuse to touch, which is the opposite of what a
-                // diagnostic is for.
-                use crate::hooks::decision::{AgentPath, HookDecision};
-                let raw = command.join(" ");
-                // Answer for the agent that was asked about. Agents differ both
-                // in whose permission rules their hook reads and in how it
-                // decides -- see `AgentPath` -- so one hard-coded answer would
-                // misdescribe the very hook being diagnosed.
-                let Some(path) = AgentPath::from_agent(&agent) else {
-                    return Ok(2);
-                };
-                match path.decide(&raw) {
-                    HookDecision::AllowRewrite(rewritten)
-                    | HookDecision::AskRewrite(rewritten, _) => {
-                        println!("{}", rewritten);
-                        0
-                    }
-                    HookDecision::Deny => {
-                        eprintln!("Denied by a permission rule: {}", raw);
-                        1
-                    }
-                    HookDecision::Defer => {
-                        eprintln!("No rewrite for: {}", raw);
-                        1
-                    }
-                }
-            }
-        },
-
         Commands::Rewrite { args } => {
             let cmd = args.join(" ");
             hooks::rewrite_cmd::run(&cmd)?;
@@ -3688,14 +3084,7 @@ fn run_cli() -> Result<i32> {
             filter,
             require_all,
         } => {
-            if filter.is_some() {
-                // Filter-specific mode: run only that filter's tests
-                hooks::verify_cmd::run(filter, require_all)?;
-            } else {
-                // Default or --require-all: always run integrity check first
-                hooks::integrity::run_verify(cli.verbose)?;
-                hooks::verify_cmd::run(None, require_all)?;
-            }
+            hooks::verify_cmd::run(filter, require_all)?;
             0
         }
     };
@@ -3703,97 +3092,10 @@ fn run_cli() -> Result<i32> {
     Ok(code)
 }
 
-/// Returns true for commands that are invoked via the hook pipeline
-/// (i.e., commands that process rewritten shell commands).
-/// Meta commands (init, gain, verify, etc.) are excluded because
-/// they are run directly by the user, not through the hook.
-/// Returns true for commands that go through the hook pipeline
-/// and therefore require integrity verification.
-///
-/// SECURITY: whitelist pattern — new commands are NOT integrity-checked
-/// until explicitly added here. A forgotten command fails open (no check)
-/// rather than creating false confidence about what's protected.
-fn is_operational_command(cmd: &Commands) -> bool {
-    matches!(
-        cmd,
-        Commands::Ls { .. }
-            | Commands::Tree { .. }
-            | Commands::Read { .. }
-            | Commands::Smart { .. }
-            | Commands::Git { .. }
-            | Commands::Gh { .. }
-            | Commands::Glab { .. }
-            | Commands::Aws { .. }
-            | Commands::Psql { .. }
-            | Commands::Pnpm { .. }
-            | Commands::Err { .. }
-            | Commands::Test { .. }
-            | Commands::Json { .. }
-            | Commands::Deps { .. }
-            | Commands::Env { .. }
-            | Commands::Find { .. }
-            | Commands::Diff { .. }
-            | Commands::Log { .. }
-            | Commands::Dotnet { .. }
-            | Commands::Docker { .. }
-            | Commands::Kubectl { .. }
-            | Commands::Oc { .. }
-            | Commands::Summary { .. }
-            | Commands::Grep { .. }
-            | Commands::Rg { .. }
-            | Commands::AstGrep { .. }
-            | Commands::Wget { .. }
-            | Commands::Wc { .. }
-            | Commands::Jest { .. }
-            | Commands::Vitest { .. }
-            | Commands::Ctest { .. }
-            | Commands::Prisma { .. }
-            | Commands::Tsc { .. }
-            | Commands::Next { .. }
-            | Commands::Nix { .. }
-            | Commands::Ng { .. }
-            | Commands::Lint { .. }
-            | Commands::Prettier { .. }
-            | Commands::Playwright { .. }
-            | Commands::Cargo { .. }
-            | Commands::Npm { .. }
-            | Commands::Npx { .. }
-            | Commands::Curl { .. }
-            | Commands::Ruff { .. }
-            | Commands::Sqlfluff { .. }
-            | Commands::Pytest { .. }
-            | Commands::Mypy { .. }
-            | Commands::Php { .. }
-            | Commands::Phpunit { .. }
-            | Commands::Phpstan { .. }
-            | Commands::Pest { .. }
-            | Commands::Paratest { .. }
-            | Commands::Ecs { .. }
-            | Commands::Pint { .. }
-            | Commands::Phpt { .. }
-            | Commands::Rake { .. }
-            | Commands::Rubocop { .. }
-            | Commands::Rspec { .. }
-            | Commands::Pip { .. }
-            | Commands::Uv { .. }
-            | Commands::Go { .. }
-            | Commands::Gradlew { .. }
-            | Commands::Mvn { .. }
-            | Commands::Mvnd { .. }
-            | Commands::Sbt { .. }
-            | Commands::GolangciLint { .. }
-            | Commands::Gt { .. }
-            | Commands::Bun { .. }
-            | Commands::Bunx { .. }
-            | Commands::Deno { .. }
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::test_isolation;
-    use std::cell::Cell;
 
     #[test]
     fn test_cargo_cli_preserves_global_options_and_separators() {
@@ -3819,39 +3121,6 @@ mod tests {
                 panic!("expected cargo")
             };
             assert_eq!(parsed, args.iter().map(OsString::from).collect::<Vec<_>>());
-        }
-    }
-
-    #[test]
-    fn test_jest_and_vitest_get_the_hook_integrity_check() {
-        for framework in ["jest", "vitest"] {
-            let cli = Cli::try_parse_from(["rtk", framework, "src/a.test.js"])
-                .expect("rtk <framework> <path> parses");
-            assert!(is_operational_command(&cli.command), "{framework}");
-        }
-    }
-
-    #[test]
-    fn test_hook_rewritten_commands_get_the_hook_integrity_check() {
-        let commands: &[&[&str]] = &[
-            &["aws", "s3", "ls"],
-            &["psql", "-c", "select 1"],
-            &["wc", "-l", "src/lib.rs"],
-            &["mypy", "src"],
-            &["gradlew", "build"],
-            &["mvn", "test"],
-            &["mvnd", "test"],
-        ];
-
-        for args in commands {
-            let mut argv = vec!["rtk"];
-            argv.extend_from_slice(args);
-            let cli = Cli::try_parse_from(argv).expect("hook-rewritten command parses");
-            assert!(
-                is_operational_command(&cli.command),
-                "{} must receive the hook-integrity check",
-                args[0]
-            );
         }
     }
 
@@ -4039,31 +3308,6 @@ mod tests {
     }
 
     #[test]
-    fn test_try_parse_init_agent_hermes() {
-        let cli = try_parse_cli_from(["rtk", "init", "--agent", "hermes"]).unwrap();
-        match cli.command {
-            Commands::Init { agent, .. } => {
-                assert_eq!(agent, Some(AgentTarget::Hermes));
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
-    fn test_try_parse_init_agent_trae_and_uninstall() {
-        let cli = try_parse_cli_from(["rtk", "init", "--agent", "trae", "--uninstall"]).unwrap();
-        match cli.command {
-            Commands::Init {
-                agent, uninstall, ..
-            } => {
-                assert_eq!(agent, Some(AgentTarget::Trae));
-                assert!(uninstall);
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
     fn test_try_parse_kubectl_get_alias() {
         let cli = try_parse_cli_from(["rtk", "kubectl", "get", "pods", "-n", "default"]).unwrap();
 
@@ -4115,115 +3359,6 @@ mod tests {
             }
             _ => panic!("Expected Grep command"),
         }
-    }
-
-    #[test]
-    fn test_try_parse_init_agent_hermes_uninstall() {
-        let cli = try_parse_cli_from(["rtk", "init", "--agent", "hermes", "--uninstall"]).unwrap();
-        match cli.command {
-            Commands::Init {
-                agent, uninstall, ..
-            } => {
-                assert_eq!(agent, Some(AgentTarget::Hermes));
-                assert!(uninstall);
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
-    fn test_init_uninstall_dispatch_routes_hermes_to_hermes_cleanup() {
-        let hermes_called = Cell::new(false);
-        let standard_called = Cell::new(false);
-        let ctx = hooks::init::InitContext {
-            verbose: 2,
-            dry_run: true,
-            ..Default::default()
-        };
-
-        let result = uninstall_init_dispatch(
-            Some(AgentTarget::Hermes),
-            true,
-            false,
-            false,
-            hooks::init::PatchMode::Ask,
-            ctx,
-            |ctx| {
-                hermes_called.set(true);
-                assert_eq!(ctx.verbose, 2);
-                assert!(ctx.dry_run);
-                Ok(())
-            },
-            |_, _, _, _, _, _, _, _| {
-                standard_called.set(true);
-                Ok(0)
-            },
-        );
-
-        assert!(result.is_ok());
-        assert!(hermes_called.get());
-        assert!(!standard_called.get());
-    }
-
-    #[test]
-    fn test_try_parse_init_agent_omp() {
-        let cli = try_parse_cli_from(["rtk", "init", "--agent", "omp"]).unwrap();
-        match cli.command {
-            Commands::Init { agent, .. } => {
-                assert_eq!(agent, Some(AgentTarget::Omp));
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
-    fn test_try_parse_init_agent_omp_uninstall() {
-        let cli = try_parse_cli_from(["rtk", "init", "--uninstall", "--agent", "omp", "--global"])
-            .unwrap();
-        match cli.command {
-            Commands::Init {
-                uninstall,
-                agent,
-                global,
-                ..
-            } => {
-                assert!(uninstall);
-                assert_eq!(agent, Some(AgentTarget::Omp));
-                assert!(global);
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
-    fn test_init_uninstall_dispatch_routes_omp_to_standard_cleanup() {
-        let hermes_called = Cell::new(false);
-        let standard_called = Cell::new(false);
-        let ctx = hooks::init::InitContext::default();
-
-        let result = uninstall_init_dispatch(
-            Some(AgentTarget::Omp),
-            true,
-            false,
-            false,
-            hooks::init::PatchMode::Auto,
-            ctx,
-            |_c| {
-                hermes_called.set(true);
-                Ok(())
-            },
-            |global, _, _, _, _, omp, patch_mode, _| {
-                standard_called.set(true);
-                assert!(global);
-                assert!(omp);
-                assert_eq!(patch_mode, hooks::init::PatchMode::Auto);
-                Ok(0)
-            },
-        );
-
-        assert!(result.is_ok());
-        assert!(!hermes_called.get());
-        assert!(standard_called.get());
     }
 
     #[test]
@@ -4607,9 +3742,7 @@ mod tests {
             !root.is_disable_help_flag_set(),
             "`rtk --help` must stay RTK's"
         );
-        for name in [
-            "gain", "init", "proxy", "recall", "verify", "rewrite", "hook",
-        ] {
+        for name in ["gain", "proxy", "recall", "verify", "rewrite"] {
             let sub = root
                 .get_subcommands()
                 .find(|s| s.get_name() == name || s.get_all_aliases().any(|a| a == name))
@@ -4929,88 +4062,6 @@ mod tests {
     }
 
     #[test]
-    fn test_hook_claude_parses() {
-        let cli = try_parse_cli_from(["rtk", "hook", "claude"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Commands::Hook {
-                command: HookCommands::Claude
-            }
-        ));
-    }
-
-    #[test]
-    fn test_hook_trae_parses() {
-        let cli = try_parse_cli_from(["rtk", "hook", "trae"]);
-        assert!(cli.is_ok());
-    }
-
-    #[test]
-    fn test_hook_codex_parses() {
-        let cli = try_parse_cli_from(["rtk", "hook", "codex"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Commands::Hook {
-                command: HookCommands::Codex
-            }
-        ));
-    }
-
-    #[test]
-    fn test_hook_check_parses() {
-        let cli = try_parse_cli_from(["rtk", "hook", "check", "git", "status"]).unwrap();
-        match cli.command {
-            Commands::Hook {
-                command: HookCommands::Check { agent, command },
-            } => {
-                assert_eq!(agent, "claude");
-                assert_eq!(command, vec!["git", "status"]);
-            }
-            _ => panic!("Expected Hook Check command"),
-        }
-    }
-
-    #[test]
-    fn test_hook_check_with_agent() {
-        let cli =
-            try_parse_cli_from(["rtk", "hook", "check", "--agent", "gemini", "cargo", "test"])
-                .unwrap();
-        match cli.command {
-            Commands::Hook {
-                command: HookCommands::Check { agent, command },
-            } => {
-                assert_eq!(agent, "gemini");
-                assert_eq!(command, vec!["cargo", "test"]);
-            }
-            _ => panic!("Expected Hook Check command"),
-        }
-    }
-
-    #[test]
-    fn test_hook_check_preserves_double_dash_in_command() {
-        let cli = try_parse_cli_from([
-            "rtk",
-            "hook",
-            "check",
-            "shadowenv",
-            "exec",
-            "--",
-            "git",
-            "status",
-        ])
-        .unwrap();
-        match cli.command {
-            Commands::Hook {
-                command: HookCommands::Check { agent, command },
-            } => {
-                assert_eq!(agent, "claude");
-                assert_eq!(command, vec!["shadowenv", "exec", "--", "git", "status"]);
-            }
-            _ => panic!("Expected Hook Check command"),
-        }
-    }
-
-    #[test]
     fn test_proxy_is_a_silent_alias_for_bypass() {
         use clap::CommandFactory;
 
@@ -5042,11 +4093,9 @@ mod tests {
         // Verify all meta-commands are in the guard list by checking they parse with valid syntax
         let meta_cmds_that_parse = [
             vec!["rtk", "gain"],
-            vec!["rtk", "init"],
             vec!["rtk", "config"],
             vec!["rtk", "bypass", "echo", "hi"],
             vec!["rtk", "run", "-c", "echo hi"],
-            vec!["rtk", "hook-audit"],
         ];
         for args in &meta_cmds_that_parse {
             let result = try_parse_cli_from(args.iter());
@@ -5152,13 +4201,12 @@ mod tests {
 
         // clap joins consecutive doc lines into one paragraph, so each code
         // needs its own paragraph to render on its own line.
-        for code in 0..=3 {
+        for code in 0..=1 {
             assert!(
                 help.contains(&format!("\n\n{code} - ")),
                 "rewrite help should give exit {code} its own paragraph:\n{help}"
             );
         }
-        assert!(help.contains("RTK_REWRITE_HOST"), "{help}");
     }
 
     #[test]
@@ -5449,47 +4497,6 @@ mod tests {
                 assert_eq!(args, vec!["cowsay", "hello"]);
             }
             _ => panic!("Expected Commands::Npx for unknown tool"),
-        }
-    }
-
-    #[test]
-    fn test_init_pi_flag_rejected() {
-        // --pi has been removed; --agent pi is the canonical form
-        let result = try_parse_cli_from(["rtk", "init", "--pi"]);
-        assert!(result.is_err(), "--pi must be rejected as unknown argument");
-    }
-
-    #[test]
-    fn test_init_agent_pi_parses() {
-        let cli = try_parse_cli_from(["rtk", "init", "--agent", "pi"]).unwrap();
-        match cli.command {
-            Commands::Init { agent, .. } => {
-                assert_eq!(
-                    agent,
-                    Some(AgentTarget::Pi),
-                    "--agent pi must set Pi variant"
-                );
-            }
-            _ => panic!("Expected Init command"),
-        }
-    }
-
-    #[test]
-    fn test_init_uninstall_agent_pi_parses() {
-        let cli = try_parse_cli_from(["rtk", "init", "--uninstall", "--agent", "pi", "--global"])
-            .unwrap();
-        match cli.command {
-            Commands::Init {
-                uninstall,
-                agent,
-                global,
-                ..
-            } => {
-                assert!(uninstall);
-                assert_eq!(agent, Some(AgentTarget::Pi));
-                assert!(global);
-            }
-            _ => panic!("Expected Init command"),
         }
     }
 

@@ -32,7 +32,7 @@ fn rewrite(cmd: &str) -> Option<String> {
         .expect("rtk rewrite");
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     match out.status.code() {
-        Some(0) | Some(3) if !text.is_empty() => Some(text),
+        Some(0) if !text.is_empty() => Some(text),
         _ => None,
     }
 }

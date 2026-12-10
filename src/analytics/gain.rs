@@ -4,7 +4,6 @@ use crate::core::display_helpers::{format_duration, print_period_table};
 use crate::core::tracking::{DayStats, MonthStats, ParseFailureSummary, Tracker, WeekStats};
 use crate::core::user_dirs;
 use crate::core::utils::{format_tokens, truncate};
-use crate::hooks::hook_check;
 use anyhow::{Context, Result};
 use chrono::Local;
 use colored::Colorize;
@@ -625,35 +624,6 @@ fn print_pipeline_row(label: &str, activity: String, saved: i64, pct: f64) {
     );
 }
 
-/// Reports a missing or outdated hook on stderr.
-///
-/// `suppress_hook_warning` hides the missing-hook arm: a user who runs rtk
-/// without hooks on purpose reads this report most often. An rtk hook or plugin
-/// that `hook_check::is_any_agent_configured` finds for another agent hides it
-/// too. The outdated-hook arm stays visible either way.
-fn warn_hook_issues() {
-    match hook_check::status() {
-        hook_check::HookStatus::Missing
-            if !crate::core::config::hook_warning_suppressed()
-                && !hook_check::is_any_agent_configured() =>
-        {
-            eprintln!(
-                "{}",
-                "[warn] No hook installed — run `rtk init -g` for automatic token savings".yellow()
-            );
-            eprintln!();
-        }
-        hook_check::HookStatus::Outdated => {
-            eprintln!(
-                "{}",
-                "[warn] Hook outdated — run `rtk init -g` to update".yellow()
-            );
-            eprintln!();
-        }
-        hook_check::HookStatus::Missing | hook_check::HookStatus::Ok => {}
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     project: bool, // added: per-project scope flag
@@ -750,11 +720,6 @@ pub fn run(
     // command-output filtering) -- see `llm_proxy::read_gain_summary`.
     let proxy_summary = crate::llm_proxy::read_gain_summary().filter(|p| p.total_requests > 0);
 
-    // Reported for every text view, including the empty one: with no hook
-    // nothing is tracked, so a missing hook is the likeliest reason there is
-    // nothing to show. The JSON and CSV exports return earlier and stay clean.
-    warn_hook_issues();
-
     // `total_commands` counts only the rows that made it under the headline
     // input cap (`HEADLINE_INPUT_CAP_TOKENS`); every row above it is counted
     // in `oversized_excluded` instead. So a tracker whose rows are all
@@ -813,12 +778,6 @@ pub fn run(
         );
         print_efficiency_meter(summary.avg_savings_pct);
         print_oversized_excluded(summary.oversized_excluded);
-        for gap in crate::hooks::init::claude_hook_gaps() {
-            print_kpi(
-                "Hook needed",
-                format!("{gap} — run `rtk init -g` so those pipeline rules fire"),
-            );
-        }
         println!();
 
         if let Some(proxy) = &proxy_summary {

@@ -17,7 +17,7 @@ fn rewrite(command: &str) -> Output {
 fn bash_command_string_rewrites_inner_commands() {
     let output = rewrite(r#"bash -c "head foo && grep -R bar .""#);
 
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         r#"bash -c "rtk read foo --head-lines 10 && rtk grep -R bar .""#
@@ -29,7 +29,7 @@ fn bash_command_string_rewrites_inner_commands() {
 fn zsh_command_string_rewrites_inner_commands() {
     let output = rewrite("zsh -c 'git status; cargo test'");
 
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "zsh -c 'rtk git status; rtk cargo test'"
@@ -41,7 +41,7 @@ fn zsh_command_string_rewrites_inner_commands() {
 fn fish_command_string_rewrites_portable_inner_commands() {
     let output = rewrite("fish -c 'git status; cargo test'");
 
-    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "fish -c 'rtk git status; rtk cargo test'"

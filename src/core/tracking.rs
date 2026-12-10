@@ -144,10 +144,10 @@ impl Db {
 ///
 /// `Tracker::new()` applies only the steps above the database's stamp, so a
 /// table dropped or corrupted out-of-band (manual `sqlite3` surgery, disk issue,
-/// partial restore) after its step was stamped stays missing until `rtk init`
-/// re-applies every step. Point the user at that fix instead of failing
+/// partial restore) after its step was stamped stays missing until the
+/// database is recreated. Point the user at that fix instead of failing
 /// silently. On a database that is behind, the table is missing because its step
-/// failed, which `rtk init` would repeat, so nothing is said.
+/// failed, which a new database would repeat, so nothing is said.
 fn warn_if_missing_table(context: &str, err: &anyhow::Error) {
     if db::missing_table(err).is_some() {
         eprintln!("{}", SCHEMA.repair_hint(&format!("{context}: {err}")));
@@ -207,59 +207,6 @@ pub struct OutputAccounting {
     pub recall_events: i64,
     pub unattributed_recall_events: i64,
     pub commands_without_invocation_id: i64,
-}
-
-/// The real outcome a PreToolUse hook reached for one Bash call.
-///
-/// Shared by both ends of the `hook_decisions` log: `hooks::hook_cmd` writes it at
-/// the moment the hook actually runs, and `discover` reads it back to know whether
-/// a historical command was truly covered. `Display`/`FromStr` are the only
-/// string boundary — everywhere else this stays a typed enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HookOutcome {
-    /// Rewritten and auto-allowed.
-    Allow,
-    /// Rewritten, but Claude Code still prompts the user.
-    Ask,
-    /// A deny rule matched — the hook never rewrites, defers to native deny handling.
-    Deny,
-    /// An unattestable construct (substitution, etc.) — the hook defers, no rewrite.
-    Defer,
-}
-
-impl HookOutcome {
-    /// The `'static` string this variant serializes to in the `hook_decisions`
-    /// table. Exists so `record_hook_decision` can bind it directly as a param
-    /// (rusqlite accepts `&str`) instead of heap-allocating via `.to_string()` on
-    /// every single hook invocation for what's always one of four literals.
-    fn as_str(self) -> &'static str {
-        match self {
-            HookOutcome::Allow => "allow",
-            HookOutcome::Ask => "ask",
-            HookOutcome::Deny => "deny",
-            HookOutcome::Defer => "defer",
-        }
-    }
-}
-
-impl std::fmt::Display for HookOutcome {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl std::str::FromStr for HookOutcome {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "allow" => Ok(HookOutcome::Allow),
-            "ask" => Ok(HookOutcome::Ask),
-            "deny" => Ok(HookOutcome::Deny),
-            "defer" => Ok(HookOutcome::Defer),
-            _ => Err(()),
-        }
-    }
 }
 
 /// Aggregated statistics across all recorded commands.
@@ -697,27 +644,6 @@ fn migrate_recall_accounting(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Pure core of `Tracker::maybe_cleanup_hook_decisions`'s sampling decision.
-///
-/// Hashes `key` (the call's `tool_use_id`, always distinct per hook invocation)
-/// rather than reading the wall clock: a nanosecond-based sample (an earlier
-/// version of this used `Utc::now().timestamp_subsec_nanos() % rate`) silently
-/// breaks on any clock source whose resolution isn't fine enough to hit every
-/// residue mod `rate` — e.g. a coarse virtualized/Windows timer ticking in
-/// large, evenly-divisible steps could make the check fire on nearly 100% of
-/// calls (defeating the sampling entirely) or effectively 0% (undoing the
-/// backstop against unbounded growth), depending on the tick size, with no
-/// visible symptom short of profiling. Doesn't need to be cryptographically
-/// random, just cheap and evenly distributed across calls — `DefaultHasher`
-/// over an already-unique string avoids pulling in a `rand` dependency just for
-/// a sampling backstop.
-fn should_sample_cleanup(key: &str, rate: u32) -> bool {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    key.hash(&mut hasher);
-    hasher.finish().is_multiple_of(rate as u64)
-}
-
 impl Tracker {
     /// Create a new tracker instance.
     ///
@@ -755,7 +681,7 @@ impl Tracker {
     /// Create an isolated in-memory tracker for tests.
     ///
     /// Runs the same `run_schema_migrations` the real on-disk path uses, in
-    /// `rtk init`'s `Always` mode, rather than hand-duplicating the DDL — a second
+    /// `Always` mode, rather than hand-duplicating the DDL — a second
     /// copy would silently drift from the real schema the next time a
     /// `SchemaVersion` is added.
     #[cfg(test)]
@@ -1091,85 +1017,6 @@ impl Tracker {
         )
         .inspect_err(|e| warn_if_missing_table("record_parse_failure", e))?;
         self.cleanup_old()?;
-        Ok(())
-    }
-
-    /// Record a PreToolUse hook decision at the moment the hook actually ran.
-    ///
-    /// Deliberately does *not* run the full `cleanup_old()` (which sweeps
-    /// `commands`/`parse_failures` too) unconditionally — this fires on every
-    /// single Bash tool call (the hook's hot path, under the project's <10ms
-    /// latency budget), so a 3-table DELETE sweep here would tax every command,
-    /// not just RTK-covered ones. Retention mostly piggybacks on whatever cadence
-    /// `record()`/`record_parse_failure()` already run cleanup at, but a user whose
-    /// commands are almost entirely `Deny`/`Defer`'d may rarely trigger either of
-    /// those, so `hook_decisions` alone still gets a `maybe_cleanup_hook_decisions`
-    /// sweep — sampled, not every call — as a backstop against unbounded growth.
-    #[allow(clippy::too_many_arguments)]
-    pub fn record_hook_decision(
-        &self,
-        session_id: &str,
-        tool_use_id: &str,
-        project_path: &str,
-        raw_cmd: &str,
-        decision: HookOutcome,
-        rewritten_cmd: Option<&str>,
-        rtk_version: &str,
-    ) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO hook_decisions (timestamp, session_id, tool_use_id, project_path, raw_cmd, decision, rewritten_cmd, rtk_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                Utc::now().to_rfc3339(),
-                session_id,
-                tool_use_id,
-                project_path,
-                raw_cmd,
-                decision.as_str(),
-                rewritten_cmd,
-                rtk_version,
-            ],
-        )
-        .inspect_err(|e| warn_if_missing_table("record_hook_decision", e))?;
-
-        // The INSERT above already committed as its own autocommit statement —
-        // whatever happens to the retention sweep must not be reported as if it
-        // were *this* write failing (a caller like `log_hook_decision` prints
-        // "hook_decisions logging failed" on `Err`, which would be a lie here:
-        // the decision genuinely was recorded and is readable by `rtk discover`).
-        // Best-effort only, same as the rest of this best-effort side channel.
-        if let Err(e) = self.maybe_cleanup_hook_decisions(tool_use_id) {
-            eprintln!("rtk: warning: hook_decisions retention sweep failed: {e}");
-        }
-        Ok(())
-    }
-
-    /// Sampled retention sweep for `hook_decisions` alone (not the full 3-table
-    /// `cleanup_old()`), run on roughly 1-in-`HOOK_DECISIONS_CLEANUP_SAMPLE_RATE`
-    /// calls to `record_hook_decision`. Bounds the table's growth for a user whose
-    /// commands are mostly `Deny`/`Defer`'d — and so rarely trigger `record()`'s or
-    /// `record_parse_failure()`'s own cleanup — without paying a DELETE on every
-    /// single hook invocation.
-    fn maybe_cleanup_hook_decisions(&self, tool_use_id: &str) -> Result<()> {
-        const HOOK_DECISIONS_CLEANUP_SAMPLE_RATE: u32 = 500;
-        if !should_sample_cleanup(tool_use_id, HOOK_DECISIONS_CLEANUP_SAMPLE_RATE) {
-            return Ok(());
-        }
-        self.cleanup_hook_decisions()
-    }
-
-    /// The actual `hook_decisions` DELETE sweep, split out from
-    /// `maybe_cleanup_hook_decisions` so it's directly callable (bypassing the
-    /// sampling gate) from tests without needing to hit the 1-in-N chance for real.
-    fn cleanup_hook_decisions(&self) -> Result<()> {
-        let Some(cutoff) = Utc::now().checked_sub_signed(chrono::Duration::days(self.history_days))
-        else {
-            return Ok(());
-        };
-        self.conn.execute(
-            "DELETE FROM hook_decisions WHERE timestamp < ?1",
-            params![cutoff.to_rfc3339()],
-        )?;
         Ok(())
     }
 
@@ -1721,23 +1568,10 @@ pub(crate) fn get_db_path() -> Result<PathBuf> {
 }
 
 /// Open (creating if needed) the tracking DB, apply pragmas, and run schema
-/// migrations per `mode`. Shared by `Tracker::new()` (hot path, gated) and
-/// `ensure_schema_fresh` (`rtk init`, unconditional).
+/// migrations per `mode`.
 fn open_and_prepare(mode: MigrationMode) -> Result<Db> {
     let db::Opened { conn, behind } = db::open_and_migrate(&get_db_path()?, &SCHEMA, mode)?;
     Ok(Db { conn, behind })
-}
-
-/// Unconditionally re-run schema migrations, bypassing the `user_version` gate
-/// `Tracker::new()` uses on its hot path. Meant to be called from `rtk init`
-/// (not a hot path): this both pre-warms the schema during install/upgrade and
-/// self-heals a table dropped/corrupted out-of-band after `user_version` was
-/// already stamped current (see `warn_if_missing_table`) — `CREATE TABLE IF NOT
-/// EXISTS`/`ALTER TABLE` are additive, so existing history is left untouched. A
-/// database stamped by a newer build is stamped back to `SCHEMA_VERSION`, so
-/// that build replays its own steps on its next open.
-pub fn ensure_schema_fresh() -> Result<()> {
-    open_and_prepare(MigrationMode::Always).map(|_| ())
 }
 
 /// Individual parse failure record.
@@ -2857,9 +2691,9 @@ mod tests {
         });
     }
 
-    // 8c. Re-running every step (what ensure_schema_fresh()/MigrationMode::Always
-    // does) recreates a table dropped out-of-band, even though user_version is
-    // already at SCHEMA_VERSION: the self-heal `rtk init` provides.
+    // 8c. Re-running every step (MigrationMode::Always) recreates a table
+    // dropped out-of-band, even though user_version is already at
+    // SCHEMA_VERSION.
     #[test]
     fn test_run_schema_migrations_heals_dropped_table_when_forced() {
         const INSERT_DECISION: &str = "INSERT INTO hook_decisions (timestamp, session_id, tool_use_id, raw_cmd, decision, rtk_version) VALUES ('t','s','u','c','allow','0')";
@@ -3018,25 +2852,6 @@ mod tests {
                 assert_eq!(user_version(&tracker.conn.conn), SCHEMA_VERSION);
             });
         }
-    }
-
-    #[test]
-    fn test_current_untagged_database_is_tagged_by_init_not_by_a_plain_open() {
-        let tmp = test_isolation::tempdir();
-        let db_path = tmp.path().join("history.db");
-        {
-            let conn = Connection::open(&db_path).expect("open should succeed");
-            run_schema_migrations(&conn, MigrationMode::Always).expect("schema should be created");
-            conn.pragma_update(None, "application_id", 0)
-                .expect("tag should be cleared");
-        }
-
-        assert_eq!(application_id(&upgrade_through_tracker(&db_path)), 0);
-        user_env::with_path("RTK_DB_PATH", Some(&db_path), || {
-            ensure_schema_fresh().expect("rtk init should succeed");
-        });
-        let conn = Connection::open(&db_path).expect("open should succeed");
-        assert_eq!(application_id(&conn), DbKind::Tracking.application_id());
     }
 
     #[test]
@@ -3224,42 +3039,11 @@ mod tests {
     }
 
     #[test]
-    fn test_newer_stamp_kept_by_tracker_and_lowered_by_init() {
-        let tmp = test_isolation::tempdir();
-        let db_path = tmp.path().join("history.db");
-        let newer = SCHEMA_VERSION + 1;
-        {
-            let conn = Connection::open(&db_path).expect("open should succeed");
-            run_schema_migrations(&conn, MigrationMode::Always).expect("schema should be created");
-            conn.pragma_update(None, "user_version", newer)
-                .expect("stamp should succeed");
-            conn.execute("DROP TABLE hook_decisions", [])
-                .expect("drop should succeed");
-        }
-
-        assert_eq!(user_version(&upgrade_through_tracker(&db_path)), newer);
-
-        user_env::with_path("RTK_DB_PATH", Some(&db_path), || {
-            ensure_schema_fresh().expect("rtk init should succeed");
-        });
-        let conn = Connection::open(&db_path).expect("open should succeed");
-        assert_eq!(
-            user_version(&conn),
-            SCHEMA_VERSION,
-            "rtk init should hand the database back at its own version"
-        );
-        assert!(
-            table_exists(&conn, "hook_decisions"),
-            "rtk init should re-apply every step it knows"
-        );
-    }
-
-    #[test]
     fn test_init_brings_an_outdated_database_to_current() {
         let conn = Connection::open_in_memory().expect("open should succeed");
         seed_schema(&conn, SchemaVersion::Initial);
 
-        run_schema_migrations(&conn, MigrationMode::Always).expect("rtk init's run should succeed");
+        run_schema_migrations(&conn, MigrationMode::Always).expect("a full replay should succeed");
         assert_eq!(user_version(&conn), SCHEMA_VERSION);
         assert!(table_exists(&conn, "engine_attribution"));
     }
@@ -3806,7 +3590,7 @@ mod tests {
         assert!(index_exists, "the project index must be created too");
     }
 
-    // 16b. A fresh database has the column, and replaying every step (`rtk init`)
+    // 16b. A fresh database has the column, and replaying every step
     // leaves the data alone.
     #[test]
     fn test_fresh_database_has_parse_failures_project_path_and_replay_is_idempotent() {
@@ -3872,24 +3656,6 @@ mod tests {
     // skips the full cleanup_old() sweep and those decisions rarely trigger
     // record()/record_parse_failure()'s own cleanup. maybe_cleanup_hook_decisions
     // is a sampled backstop against that.
-
-    #[test]
-    fn test_should_sample_cleanup_pure() {
-        // Deterministic for a given key (same tool_use_id always samples the same
-        // way), and observably not "always true"/"always false" across a spread of
-        // distinct keys — the actual hit rate isn't asserted (that would pin the
-        // hash implementation), just that it's a real subset.
-        let sampled: Vec<bool> = (0..2000)
-            .map(|i| should_sample_cleanup(&format!("toolu_{i}"), 500))
-            .collect();
-        assert!(sampled.iter().any(|&s| s), "some keys should sample");
-        assert!(sampled.iter().any(|&s| !s), "most keys should not sample");
-
-        // Same key, same rate → same decision every time.
-        let a = should_sample_cleanup("toolu_stable", 500);
-        let b = should_sample_cleanup("toolu_stable", 500);
-        assert_eq!(a, b);
-    }
 
     // 14. get_by_command uses weighted savings rate, not unweighted average
     //

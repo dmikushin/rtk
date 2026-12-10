@@ -8,7 +8,6 @@
 mod scratch;
 
 use crate::core::user_dirs;
-use crate::core::user_env;
 use regex::Regex;
 use scratch::isolate_rtk_in;
 pub use scratch::{isolate_git, isolate_git_config, scratch_dir, temp_git_repo, tempdir};
@@ -107,28 +106,6 @@ pub fn entered() -> Option<PathBuf> {
 
 thread_local! {
     static ENTERED: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-}
-
-/// Run `f` as a test of an agent integration: `var` names `dir`, the agent's
-/// own directory, and the user's directories resolve under `<tmp>/home` on
-/// this thread. Keeping the home apart from `dir` is what catches code that
-/// ignores the variable and falls back to the home.
-pub fn with_agent_dir<R>(tmp: &Path, var: &str, dir: &Path, f: impl FnOnce() -> R) -> R {
-    let home = tmp.join("home");
-    std::fs::create_dir_all(&home).expect("create the test's home");
-    with_root(&home, || user_env::with_path(var, Some(dir), f))
-}
-
-/// What `id` prints with `flag` (such as `-u` or `-G`), or `None` when it
-/// cannot run or fails.
-#[cfg(unix)]
-pub fn id(flag: &str) -> Option<String> {
-    Command::new("id")
-        .arg(flag)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Whether `path` lies inside the scratch directory, as spelt or with links
@@ -466,14 +443,10 @@ fn call_text<'a>(code: &'a str, head: regex::Match<'_>) -> (&'a str, &'a str) {
 
 /// The environment reads that stay direct, as written, each with its reason.
 /// Each covers one read: a second identical call in the same file is refused.
-const DIRECT_READS: [(&str, &str); 5] = [
+const DIRECT_READS: [(&str, &str); 4] = [
     // Builds the `PATH` a Windows test hands a child, extending the one it runs
     // under so the child still finds its tools.
     ("src/core/utils.rs", r#"var_os("PATH")"#),
-    // Only `rtk hook audit` reaches it, and no test runs that in-process.
-    // `user_dirs::home` would move it to the Windows profile folder, which is
-    // #1681's question, not this scan's.
-    ("src/hooks/hook_audit_cmd.rs", r#"var("HOME")"#),
     // `rtk env` shows the environment it runs in; that is its output.
     ("src/cmds/system/env_cmd.rs", "vars()"),
     // Reads the developer's values of the variables a child keeps, and finds
@@ -483,22 +456,12 @@ const DIRECT_READS: [(&str, &str); 5] = [
     ("src/llm_proxy.rs", "var(agent.base_url_var)"),
 ];
 
-/// The environment variable an accessor call names: a literal names itself, a
-/// constant is looked up. `None` for anything else, such as a name built at
-/// run time.
+/// The environment variable an accessor call names: a literal names itself.
+/// `None` for anything else, such as a name built at run time.
 fn env_var_name(arg: &str) -> Option<String> {
-    use crate::hooks::constants::{COPILOT_HOME_ENV, DROID_HOME_ENV, PI_CODING_AGENT_DIR_ENV};
-    if let Some(literal) = arg.strip_prefix('"').and_then(|a| a.strip_suffix('"')) {
-        return Some(literal.to_string());
-    }
-    let value = match arg.rsplit("::").next().unwrap_or(arg) {
-        "COPILOT_HOME_ENV" => COPILOT_HOME_ENV,
-        "DROID_HOME_ENV" => DROID_HOME_ENV,
-        "PI_CODING_AGENT_DIR_ENV" => PI_CODING_AGENT_DIR_ENV,
-        "REWRITE_HOST_ENV" => crate::hooks::decision::REWRITE_HOST_ENV,
-        _ => return None,
-    };
-    Some(value.to_string())
+    arg.strip_prefix('"')
+        .and_then(|a| a.strip_suffix('"'))
+        .map(str::to_string)
 }
 
 /// Source files under `src/`, as repository-relative paths with their code:

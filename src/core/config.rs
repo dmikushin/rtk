@@ -27,45 +27,6 @@ pub struct Config {
     pub hooks: HooksConfig,
     #[serde(default)]
     pub limits: LimitsConfig,
-    #[serde(default)]
-    pub awareness: AwarenessConfig,
-}
-
-/// How much the agent is told about RTK by the instructions file `rtk init` writes.
-///
-/// - `default`: output contract only. The agent never learns rtk exists.
-/// - `high`: adds what RTK is and its meta commands (`rtk gain`, `rtk bypass`, `RTK_DISABLED=1`).
-/// - `full`: adds "prefix external programs with `rtk`". Required for agents without a command
-///   hook; those agents always receive `full` regardless of this setting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum AwarenessLevel {
-    #[default]
-    Default,
-    High,
-    Full,
-}
-
-impl AwarenessLevel {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            AwarenessLevel::Default => "default",
-            AwarenessLevel::High => "high",
-            AwarenessLevel::Full => "full",
-        }
-    }
-}
-
-impl std::fmt::Display for AwarenessLevel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-#[derive(Debug, Serialize, Deserialize, Default)]
-pub struct AwarenessConfig {
-    #[serde(default)]
-    pub level: AwarenessLevel,
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -116,7 +77,6 @@ fn map_legacy_tee(
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct HooksConfig {
     /// Commands to exclude from auto-rewrite (e.g. ["curl", "playwright"]).
-    /// Survives `rtk init -g` re-runs since config.toml is user-owned.
     #[serde(default)]
     pub exclude_commands: Vec<String>,
 
@@ -141,26 +101,6 @@ pub struct HooksConfig {
     /// not anything else.
     #[serde(default)]
     pub transparent_prefixes: Vec<String>,
-    /// Suppress the "No hook installed" warning only.
-    /// Useful when running rtk via CLAUDE.md instructions instead of hooks,
-    /// or with tools like OpenCode that don't use Claude Code hooks.
-    /// Does not mute the "Hook outdated" upgrade prompt.
-    #[serde(default)]
-    pub suppress_hook_warning: bool,
-
-    /// Rewrite unambiguously-fish scripts (`if … end` blocks, `; and` chains)
-    /// to `rtk run --shell fish -c '<script>'` on Claude Code's own hook, so a
-    /// host that evaluates command strings with a POSIX layer does not fail on
-    /// fish-only syntax before RTK runs.
-    ///
-    /// Off by default, because the wrap changes what the host's own permission
-    /// check can see: the script arrives as one `rtk run` command, so a rule
-    /// RTK cannot read — `--settings`, `--disallowedTools`, managed settings,
-    /// or a project directory the agent has moved away from — no longer
-    /// matches the script's own commands. Every wrap is therefore emitted as
-    /// an explicit ask. See `src/hooks/README.md`.
-    #[serde(default)]
-    pub wrap_fish_scripts: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -261,8 +201,8 @@ pub fn limits() -> LimitsConfig {
 /// Get `(exclude_commands, transparent_prefixes)` for hook-rewrite decisions.
 /// Falls back to empty (no exclusions/prefixes) if config can't be loaded.
 /// Shared by every place that decides whether/how to rewrite a command
-/// (`hooks::hook_cmd`, `hooks::rewrite_cmd`, `discover`, `rtk rewrite`'s CLI
-/// entry point in `main.rs`) so they can't drift from each other.
+/// (`hooks::rewrite_cmd`, `rtk rewrite`'s CLI entry point) so they can't
+/// drift from each other.
 ///
 /// Reads the process-wide cached config (see `cached_config`), not a fresh
 /// `Config::load()`: this is on the PreToolUse hook's hot path, and
@@ -302,37 +242,6 @@ pub(crate) fn cached_config() -> std::sync::Arc<Config> {
     #[cfg(test)]
     {
         std::sync::Arc::new(Config::load().unwrap_or_default())
-    }
-}
-
-/// Check if the missing-hook warning is suppressed via env var or config.
-///
-/// `RTK_SUPPRESS_HOOK_WARNING` is a three-way override: truthy values
-/// (`1`/`true`/`yes`/`on`) force on, falsy values (`0`/`false`/`no`/`off`)
-/// force off, case-insensitive. Unset, empty, or unrecognised values fall
-/// through to `hooks.suppress_hook_warning` instead of vetoing it.
-pub fn hook_warning_suppressed() -> bool {
-    parse_suppress_hook_warning_env(user_env::var("RTK_SUPPRESS_HOOK_WARNING").as_deref())
-        .unwrap_or_else(|| cached_config().hooks.suppress_hook_warning)
-}
-
-/// Parse `RTK_SUPPRESS_HOOK_WARNING`. `None` means fall through to config.
-fn parse_suppress_hook_warning_env(raw: Option<&str>) -> Option<bool> {
-    let value = raw?.trim();
-    if value.eq_ignore_ascii_case("1")
-        || value.eq_ignore_ascii_case("true")
-        || value.eq_ignore_ascii_case("yes")
-        || value.eq_ignore_ascii_case("on")
-    {
-        Some(true)
-    } else if value.eq_ignore_ascii_case("0")
-        || value.eq_ignore_ascii_case("false")
-        || value.eq_ignore_ascii_case("no")
-        || value.eq_ignore_ascii_case("off")
-    {
-        Some(false)
-    } else {
-        None
     }
 }
 
@@ -563,84 +472,10 @@ exclude_commands = ["curl", "gh"]
     }
 
     #[test]
-    fn test_awareness_level_deserialize_each_variant() {
-        for (raw, expected) in [
-            ("default", AwarenessLevel::Default),
-            ("high", AwarenessLevel::High),
-            ("full", AwarenessLevel::Full),
-        ] {
-            let toml = format!("[awareness]\nlevel = \"{raw}\"\n");
-            let config: Config = toml::from_str(&toml).expect("valid toml");
-            assert_eq!(config.awareness.level, expected, "level = {raw}");
-        }
-    }
-
-    #[test]
-    fn test_awareness_level_defaults_when_missing() {
-        let config: Config = toml::from_str("").expect("valid toml");
-        assert_eq!(config.awareness.level, AwarenessLevel::Default);
-
-        let config: Config = toml::from_str("[awareness]\n").expect("valid toml");
-        assert_eq!(config.awareness.level, AwarenessLevel::Default);
-    }
-
-    #[test]
-    fn test_awareness_level_rejects_unknown_value() {
-        let result: Result<Config, _> = toml::from_str("[awareness]\nlevel = \"max\"\n");
-        assert!(
-            result.is_err(),
-            "unknown awareness level must be a parse error"
-        );
-    }
-
-    #[test]
-    fn test_awareness_level_round_trips_through_default_config() {
-        let serialized = toml::to_string_pretty(&Config::default()).expect("serializable");
-        assert!(
-            serialized.contains("[awareness]") && serialized.contains("level = \"default\""),
-            "rtk config must show the awareness level, got:\n{serialized}"
-        );
-        let parsed: Config = toml::from_str(&serialized).expect("round trip");
-        assert_eq!(parsed.awareness.level, AwarenessLevel::Default);
-    }
-
-    #[test]
-    fn test_awareness_level_display_matches_toml_value() {
-        assert_eq!(AwarenessLevel::Default.to_string(), "default");
-        assert_eq!(AwarenessLevel::High.to_string(), "high");
-        assert_eq!(AwarenessLevel::Full.to_string(), "full");
-    }
-
-    #[test]
     fn test_hooks_config_default_empty() {
         let config = Config::default();
         assert!(config.hooks.exclude_commands.is_empty());
-        assert!(!config.hooks.suppress_hook_warning);
         assert!(config.hooks.transparent_prefixes.is_empty());
-        assert!(!config.hooks.wrap_fish_scripts);
-    }
-
-    /// Opt-in: the wrap hands the script to the host as one `rtk run` command,
-    /// which its own permission check reads instead of the script's commands.
-    /// A config that does not name the field must not get that.
-    #[test]
-    fn test_hooks_config_wrap_fish_scripts_missing_defaults_false() {
-        let toml = r#"
-[hooks]
-exclude_commands = ["curl"]
-"#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert!(!config.hooks.wrap_fish_scripts);
-    }
-
-    #[test]
-    fn test_hooks_config_wrap_fish_scripts_opt_in() {
-        let toml = r#"
-[hooks]
-wrap_fish_scripts = true
-"#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert!(config.hooks.wrap_fish_scripts);
     }
 
     #[test]
@@ -677,91 +512,28 @@ history_days = 90
 "#;
         let config: Config = toml::from_str(toml).expect("valid toml");
         assert!(config.hooks.exclude_commands.is_empty());
-        assert!(!config.hooks.suppress_hook_warning);
     }
 
     #[test]
-    fn test_suppress_hook_warning_deserialize() {
-        let toml = r#"
-[hooks]
-suppress_hook_warning = true
-"#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert!(config.hooks.suppress_hook_warning);
-    }
-
-    #[test]
-    fn test_suppress_hook_warning_default_false() {
-        let toml = r#"
-[hooks]
-exclude_commands = ["curl"]
-"#;
-        let config: Config = toml::from_str(toml).expect("valid toml");
-        assert!(!config.hooks.suppress_hook_warning);
-    }
-
-    #[test]
-    fn test_suppress_hook_warning_env_truthy_overrides_config() {
-        for raw in [
-            "1", "true", "TRUE", "True", "yes", "YES", "on", "On", " true ",
-        ] {
-            assert_eq!(
-                parse_suppress_hook_warning_env(Some(raw)),
-                Some(true),
-                "{raw:?} must force suppression on"
-            );
-            assert!(
-                parse_suppress_hook_warning_env(Some(raw)).unwrap_or(false),
-                "{raw:?} must win over config=false"
-            );
-        }
-    }
-
-    #[test]
-    fn test_suppress_hook_warning_env_falsy_overrides_config() {
-        for raw in [
-            "0", "false", "FALSE", "False", "no", "NO", "off", "Off", " 0 ",
-        ] {
-            assert_eq!(
-                parse_suppress_hook_warning_env(Some(raw)),
-                Some(false),
-                "{raw:?} must force suppression off"
-            );
-            assert!(
-                !parse_suppress_hook_warning_env(Some(raw)).unwrap_or(true),
-                "{raw:?} must win over config=true"
-            );
-        }
-    }
-
-    #[test]
-    fn test_suppress_hook_warning_env_falls_back_to_config() {
-        for raw in [None, Some(""), Some("   "), Some("maybe"), Some("2")] {
-            assert_eq!(
-                parse_suppress_hook_warning_env(raw),
-                None,
-                "{raw:?} must not override config"
-            );
-            assert!(
-                parse_suppress_hook_warning_env(raw).unwrap_or(true),
-                "{raw:?} must keep config=true"
-            );
-            assert!(
-                !parse_suppress_hook_warning_env(raw).unwrap_or(false),
-                "{raw:?} must keep config=false"
-            );
-        }
-    }
-
-    #[test]
-    fn test_config_with_removed_telemetry_section_still_loads() {
-        // Configs written before telemetry was removed carry this section.
+    fn test_config_with_removed_settings_still_loads() {
+        // Configs written before telemetry, agent instructions and the hook
+        // installer were removed carry these settings.
         let toml = r#"
 [telemetry]
 enabled = true
 consent_given = false
+
+[awareness]
+level = "full"
+
+[hooks]
+exclude_commands = ["curl"]
+suppress_hook_warning = true
+wrap_fish_scripts = true
 "#;
-        toml::from_str::<Config>(toml).expect("an unknown section must not break the config");
+        let config: Config =
+            toml::from_str(toml).expect("a removed setting must not break the config");
+        assert_eq!(config.hooks.exclude_commands, vec!["curl"]);
     }
 
     #[test]

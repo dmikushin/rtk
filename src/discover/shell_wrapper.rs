@@ -97,32 +97,6 @@ pub(crate) fn parse_shell_wrapper(command: &str) -> Option<ShellWrapper> {
     })
 }
 
-/// Detect a supported shell whose option list requests command-string mode,
-/// including forms that the strict rewrite parser intentionally rejects.
-pub(crate) fn is_shell_wrapper_candidate(command: &str) -> bool {
-    let Some((shell_end, _)) = supported_shell(command) else {
-        return false;
-    };
-    let rest_start = skip_horizontal_space(command.as_bytes(), shell_end);
-    let Some(rest) = command.get(rest_start..) else {
-        return false;
-    };
-
-    for option in rest.split_ascii_whitespace() {
-        if option == "--" || !option.starts_with('-') {
-            return false;
-        }
-        if option == "--command"
-            || option
-                .strip_prefix('-')
-                .is_some_and(|flags| !flags.starts_with('-') && flags.contains('c'))
-        {
-            return true;
-        }
-    }
-    false
-}
-
 fn supported_shell(command: &str) -> Option<(usize, ShellDialect)> {
     let shell_end = command
         .as_bytes()
@@ -296,33 +270,6 @@ mod tests {
             assert!(
                 parse_shell_wrapper(command).is_none(),
                 "active outer expansion must be rejected: {command:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_shell_wrapper_candidate_includes_unsupported_command_options() {
-        for command in [
-            "bash -c 'git status'",
-            "bash -lc 'git status'",
-            "bash -e -c 'git status'",
-            "/bin/zsh -fc 'git status'",
-            "fish --command 'git status'",
-        ] {
-            assert!(
-                is_shell_wrapper_candidate(command),
-                "command-string wrapper must be recognized: {command:?}"
-            );
-        }
-        for command in [
-            "bash script.sh",
-            "python -c 'git status'",
-            "bash -- script.sh",
-            "fish script.fish",
-        ] {
-            assert!(
-                !is_shell_wrapper_candidate(command),
-                "non-wrapper must not be recognized: {command:?}"
             );
         }
     }

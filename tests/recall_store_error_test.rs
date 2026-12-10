@@ -33,8 +33,8 @@ fn recall_names_the_cause_of_a_failed_migration_step() {
             "{args:?}: stderr should carry the cause: {stderr}"
         );
         assert!(
-            !stderr.contains("Run `rtk init`"),
-            "{args:?}: `rtk init` fails the same step: {stderr}"
+            !stderr.contains(REPAIR_HINT),
+            "{args:?}: the cause is not a missing table: {stderr}"
         );
     }
 }
@@ -63,8 +63,8 @@ fn recall_says_the_store_is_unavailable_only_when_it_is() {
     assert!(stderr.contains("no such column"), "{stderr}");
     assert!(!stderr.contains("store unavailable"), "{stderr}");
     assert!(
-        !stderr.contains("Run `rtk init`"),
-        "`rtk init` does not bring back a column of a table it finds: {stderr}"
+        !stderr.contains(REPAIR_HINT),
+        "the hint is for a missing table, not a missing column: {stderr}"
     );
 }
 
@@ -73,39 +73,13 @@ fn store_without_its_table(store: &Path) {
     common::recall_store(store, 2, "CREATE TABLE tee_reads (path TEXT PRIMARY KEY);");
 }
 
-const REPAIR_HINT: &str = "Run `rtk init` to recreate it.";
-
-#[test]
-fn a_store_that_lost_a_table_points_at_rtk_init_which_repairs_it() {
-    let dir = common::tempdir();
-    let store = dir.path().join("recall.db");
-    store_without_its_table(&store);
-    let list = || rtk_on(&store, &["recall", "--list"]);
-
-    let output = list();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(
-        stderr.contains("rtk: recall database looks corrupted (no such table: recall)"),
-        "{stderr}"
-    );
-    assert!(stderr.contains(REPAIR_HINT), "{stderr}");
-
-    let init = rtk_on(&store, &["init", "-g", "--auto-patch"]);
-    let init_stderr = String::from_utf8_lossy(&init.stderr);
-    assert!(init.status.success(), "{init_stderr}");
-
-    let output = list();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
-    assert!(!stderr.contains(REPAIR_HINT), "{stderr}");
-}
+const REPAIR_HINT: &str = "Delete it to recreate it.";
 
 /// Saving output is where the loss is otherwise silent: the recovery hint just stops
 /// appearing.
 #[cfg(unix)]
 #[test]
-fn a_command_that_cannot_save_its_output_points_at_rtk_init() {
+fn a_command_that_cannot_save_its_output_points_at_the_repair() {
     let dir = common::tempdir();
     let store = dir.path().join("recall.db");
     store_without_its_table(&store);
@@ -123,7 +97,7 @@ fn a_command_that_cannot_save_its_output_points_at_rtk_init() {
 }
 
 #[test]
-fn the_recall_report_points_at_rtk_init_too() {
+fn the_recall_report_points_at_the_repair_too() {
     let dir = common::tempdir();
     let store = dir.path().join("recall.db");
     store_without_its_table(&store);
@@ -139,9 +113,9 @@ fn the_recall_report_points_at_rtk_init_too() {
     assert!(stderr.contains(REPAIR_HINT), "{stderr}");
 }
 
-/// `rtk init` leaves the store alone while recall is disabled.
+/// While recall is disabled the store is not used, so nothing points at it.
 #[test]
-fn a_disabled_store_does_not_point_at_rtk_init() {
+fn a_disabled_store_does_not_point_at_the_repair() {
     let dir = common::tempdir();
     let store = dir.path().join("recall.db");
     store_without_its_table(&store);

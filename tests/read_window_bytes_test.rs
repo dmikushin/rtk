@@ -225,7 +225,7 @@ fn rewritten_head_spellings_match_native_on_non_utf8_files() {
             .expect("rewrite head command");
         assert_eq!(
             rewrite.status.code(),
-            Some(3),
+            Some(0),
             "{command}: {:?}",
             rewrite.stderr
         );

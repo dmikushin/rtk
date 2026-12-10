@@ -1,8 +1,7 @@
 //! Translates a raw shell command into its RTK-optimized equivalent.
 
-use super::decision::{self, HookDecision};
-use super::permissions;
 use crate::core::user_dirs;
+use crate::discover::registry::rewrite_command;
 use std::io::Write;
 
 const TEE_READERS: &[&str] = &[
@@ -65,62 +64,29 @@ pub(crate) fn track_tee_read(cmd: &str) {
 
 /// Run the `rtk rewrite` command.
 ///
-/// Prints the RTK-rewritten command to stdout and exits with a code that tells
-/// the caller how to handle permissions:
+/// Prints the RTK-rewritten command to stdout and exits 0, or prints nothing
+/// and exits 1 when the command is left as it is.
 ///
-/// | Exit | Stdout   | Meaning                                                                  |
-/// |------|----------|--------------------------------------------------------------------------|
-/// | 0    | rewritten| Allow rules cover every command — hook may auto-allow the rewrite.       |
-/// | 1    | (none)   | No rewrite, or [`decision::decide`] deferred (see [`permissions::PermissionVerdict::Defer`]) — hook passes through. |
-/// | 2    | (none)   | Deny rule matched — hook defers to the host's native deny.               |
-/// | 3    | rewritten| Ask rule, or allow rules short of every command (also with no rules) — hook rewrites, host prompts. |
+/// A command with a command substitution or a redirect to a file is never
+/// rewritten ([`contains_unattestable_construct`]): the filtered rendering
+/// would land in the file the user asked the command to write, and a
+/// substitution's output is data for the enclosing command, not text for the
+/// model.
 ///
-/// The decision itself is [`decision::decide`], shared with the in-process
-/// `rtk hook <agent>` path; this function is only its exit-code rendering.
-///
-/// A delegate that gates the rewritten command itself can set
-/// [`decision::REWRITE_HOST_ENV`] to its agent name (`openclaw` is the only one
-/// that resolves to [`decision::ApprovalOwner::Delegate`]), which renders a
-/// *default* ask (no ask rule, allow rules short of every command) as exit 0
-/// for it and nothing else. An explicit `ask` rule the user wrote still renders
-/// as exit 3, so the host can keep prompting for the command the user asked
-/// about. `rtk rewrite` never wraps a fish script, so no wrap passes through
-/// here at all. [`decision::ApprovalOwner::apply`] cannot transform a
-/// [`HookDecision::Deny`]: an explicit deny still reaches this function as
-/// `Deny` and still renders as exit 2, for every delegate, named or not.
+/// [`contains_unattestable_construct`]: crate::discover::lexer::contains_unattestable_construct
 pub fn run(cmd: &str) -> anyhow::Result<()> {
-    // `rtk rewrite` has one rule source for every delegate that shells out to
-    // it -- hermes, omp, opencode, openclaw, pi -- and that is `~/.claude`'s
-    // rules. The in-process `rtk hook <agent>` path is host-parameterized
-    // instead (`permissions::Host`). What a delegate may say about itself is
-    // only who owns approval, never whose rules apply.
-    //
-    // A fish script is never wrapped here. Those rules are read, but they are
-    // not what decides: the delegates apply exit 3 without prompting
-    // (`hooks/pi/rtk.ts`, `hooks/hermes/rtk-rewrite`), and OpenClaw matches
-    // its own exec checks against the returned string — so a wrap would put
-    // the script's commands past a gate RTK does not own.
-    let verdict = permissions::check_command(cmd);
-    let decided = decision::ApprovalOwner::from_env().apply(
-        decision::decide(cmd, verdict, permissions::DenyRules::Unattested),
-        verdict,
-    );
-    if !matches!(decided, HookDecision::Deny) {
-        track_tee_read(cmd);
+    track_tee_read(cmd);
+    if crate::discover::lexer::contains_unattestable_construct(cmd) {
+        std::process::exit(1);
     }
-    match decided {
-        HookDecision::AllowRewrite(rewritten) => {
+    let (excluded, transparent_prefixes) = crate::core::config::hook_rewrite_params();
+    match rewrite_command(cmd, &excluded, &transparent_prefixes) {
+        Some(rewritten) => {
             print!("{}", rewritten);
             let _ = std::io::stdout().flush();
             Ok(())
         }
-        HookDecision::AskRewrite(rewritten, _) => {
-            print!("{}", rewritten);
-            let _ = std::io::stdout().flush();
-            std::process::exit(3);
-        }
-        HookDecision::Deny => std::process::exit(2),
-        HookDecision::Defer => std::process::exit(1),
+        None => std::process::exit(1),
     }
 }
 
@@ -210,105 +176,5 @@ mod tests {
             rewrite_command_no_prefixes("rtk git status"),
             Some("rtk git status".into())
         );
-    }
-
-    /// SECURITY: Verify the exit code protocol for permission verdicts.
-    ///
-    /// The bash hook (.claude/hooks/rtk-rewrite.sh) interprets exit codes as:
-    ///   0 → auto-allow (sets permissionDecision: "allow")
-    ///   1 → passthrough (no RTK equivalent)
-    ///   2 → deny (let Claude Code handle natively)
-    ///   3 → ask (rewrite but omit permissionDecision, forcing user prompt)
-    ///
-    /// CRITICAL: PermissionVerdict::Default MUST map to exit 3 (ask), NOT exit 0.
-    /// If Default were mapped to exit 0, any command without an explicit permission
-    /// rule would be auto-allowed — bypassing Claude Code's least-privilege default.
-    /// See: https://github.com/rtk-ai/rtk/issues/1155
-    mod exit_code_protocol {
-        use super::registry;
-        use crate::hooks::permissions::{PermissionVerdict, check_command_with_rules};
-
-        /// Exit code that `run()` returns for each verdict:
-        ///   Allow  → 0 (exit Ok(()))
-        ///   Ask    → 3 (process::exit(3))
-        ///   Default→ 3 (process::exit(3)) — grouped with Ask
-        ///   Deny   → 2 (process::exit(2)) — handled before rewrite match
-        ///   Defer  → 1 (process::exit(1)) — passthrough, no rewrite
-        fn expected_exit_code(verdict: &PermissionVerdict) -> i32 {
-            match verdict {
-                PermissionVerdict::Allow => 0,
-                PermissionVerdict::Deny => 2,
-                PermissionVerdict::Ask => 3,
-                PermissionVerdict::Default => 3, // MUST be 3, not 0!
-                PermissionVerdict::Defer => 1,
-            }
-        }
-
-        #[test]
-        fn test_default_verdict_maps_to_ask_exit_code() {
-            // When no rules match, verdict is Default → exit code must be 3 (ask).
-            let verdict = check_command_with_rules("git status", &[], &[], &[]);
-            assert_eq!(verdict, PermissionVerdict::Default);
-            assert_eq!(
-                expected_exit_code(&verdict),
-                3,
-                "Default verdict MUST exit with code 3 (ask), not 0 (allow)"
-            );
-        }
-
-        #[test]
-        fn test_defer_verdict_maps_to_passthrough_exit_code() {
-            let deny = vec!["git push:*".to_string()];
-            let allow = vec!["*".to_string()];
-            let verdict = check_command_with_rules("env bash -c 'git push'", &deny, &[], &allow);
-            assert_eq!(verdict, PermissionVerdict::Defer);
-            assert_eq!(expected_exit_code(&verdict), 1);
-        }
-
-        #[test]
-        fn test_allow_verdict_maps_to_allow_exit_code() {
-            let allow = vec!["git *".to_string()];
-            let verdict = check_command_with_rules("git status", &[], &[], &allow);
-            assert_eq!(verdict, PermissionVerdict::Allow);
-            assert_eq!(expected_exit_code(&verdict), 0);
-        }
-
-        #[test]
-        fn test_ask_verdict_maps_to_ask_exit_code() {
-            let ask = vec!["git push".to_string()];
-            let verdict = check_command_with_rules("git push origin main", &[], &ask, &[]);
-            assert_eq!(verdict, PermissionVerdict::Ask);
-            assert_eq!(expected_exit_code(&verdict), 3);
-        }
-
-        #[test]
-        fn test_deny_verdict_maps_to_deny_exit_code() {
-            let deny = vec!["rm -rf".to_string()];
-            let verdict = check_command_with_rules("rm -rf /tmp/test", &deny, &[], &[]);
-            assert_eq!(verdict, PermissionVerdict::Deny);
-            assert_eq!(expected_exit_code(&verdict), 2);
-        }
-
-        #[test]
-        fn test_no_auto_allow_bypass_for_unrecognized_commands() {
-            // SECURITY: A command with no permission rules and no matching allow rule
-            // must NOT be auto-allowed. This is the core of issue #1155.
-            // Even though `git status` can be rewritten to `rtk git status`,
-            // the absence of an allow rule means Default → exit 3 → ask.
-            let verdict = check_command_with_rules("git status", &[], &[], &[]);
-            assert_eq!(verdict, PermissionVerdict::Default);
-
-            // Verify the rewrite exists (so the hook would output it),
-            // but the exit code forces user confirmation.
-            assert!(registry::rewrite_command("git status", &[], &[]).is_some());
-            assert_eq!(expected_exit_code(&verdict), 3);
-        }
-
-        #[test]
-        fn test_default_never_equals_allow() {
-            // Sentinel: ensure Default and Allow are distinct enum variants.
-            // If this ever fails, the entire permission model is broken.
-            assert_ne!(PermissionVerdict::Default, PermissionVerdict::Allow);
-        }
     }
 }
