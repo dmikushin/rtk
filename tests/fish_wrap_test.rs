@@ -436,6 +436,7 @@ mod unix {
     /// touch the command at all, and uses the answer as a yes/no on the
     /// pipeline's *own* replacement command. A wrap must never be that answer:
     /// the gate would then swap a script it otherwise defers into `sh -c`.
+    #[cfg(feature = "engine")]
     #[test]
     fn the_pipeline_swap_gate_never_sees_a_wrap() {
         if which::which("fish").is_err() {
