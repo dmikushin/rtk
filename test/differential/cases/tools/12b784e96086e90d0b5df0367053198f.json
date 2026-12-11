@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["ls-tree", "-r", "HEAD", "--name-only"], "stdin": "", "stdout": "Cargo.toml\nsrc/cmds/git/git_cmd.rs\nsrc/cmds/system/search.rs\nsrc/core/runner.rs\nsrc/core/tee.rs\nsrc/core/utils.cpp\nsrc/core/utils.rs\nsrc/lib.rs\ntest/fixtures/glab_mr_list_raw.json\n", "stderr": "", "exit": 0}

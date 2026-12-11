@@ -1,0 +1,32 @@
+# One shell command per line, run in the fixture repository (rtk at 050bc83).
+git status
+git log -20
+git log --oneline -15
+git log --stat -5
+git show HEAD~3
+git show --stat HEAD~2
+git diff HEAD~10 HEAD~5 -- src/core
+git diff --stat HEAD~20 HEAD~10
+git branch -a
+git ls-tree -r HEAD --name-only
+git blame -L 1,40 src/core/utils.rs
+ls -la src
+ls -R src/cmds/git
+find src -name '*.toml'
+find . -type f -name '*.rs' -path '*cmds*'
+grep -rn LazyLock src/core
+grep -rn 'fn run' src/cmds/git
+rg -n 'pub fn' src/core/tee.rs
+tree src/cmds
+wc -l src/core/utils.rs
+wc src/core/*.rs
+cat Cargo.toml
+head -40 src/core/runner.rs
+tail -n 30 src/lib.rs
+cat src/core/utils.rs | head -20
+ps -eo pid,comm --sort=pid
+df -h
+du -sh src
+cargo metadata --no-deps --format-version 1
+jq . test/fixtures/glab_mr_list_raw.json
+stat Cargo.toml

@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["show", "--no-patch", "--pretty=format:%h %s (%ar) <%an>", "HEAD~3"], "stdin": "", "stdout": "b8f6410 base (5 seconds ago) <t>", "stderr": "", "exit": 0}

@@ -152,14 +152,14 @@ mod tests {
 
     #[test]
     fn filter_git_log_snapshot() {
-        let input = include_str!("../../../tests/fixtures/git_log_raw.txt");
+        let input = include_str!("../../../test/fixtures/git_log_raw.txt");
         let output = filter_git_log(input);
         assert_snapshot!(output);
     }
 
     #[test]
     fn filter_git_log_savings() {
-        let input = include_str!("../../../tests/fixtures/git_log_raw.txt");
+        let input = include_str!("../../../test/fixtures/git_log_raw.txt");
         let output = filter_git_log(input);
         let savings = 100.0 - (count_tokens(&output) as f64 / count_tokens(input) as f64 * 100.0);
         assert!(savings >= 20.0, "expected ≥20% output reduction, got {:.1}%", savings);
@@ -167,7 +167,7 @@ mod tests {
 }
 ```
 
-Fixtures go in `tests/fixtures/` and should be captured from real command output rather than hand-written.
+Fixtures go in `test/fixtures/` and should be captured from real command output rather than hand-written.
 
 ---
 

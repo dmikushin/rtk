@@ -1,0 +1,1 @@
+{"tool": "ls", "argv": ["-la", "src"], "stdin": "", "stdout": "total 4\ndrwxr-xr-x 4 marcusmae 3005 100 Dec 11 02:23 .\ndrwxr-xr-x 5 marcusmae 3005 120 Dec 11 02:23 ..\ndrwxr-xr-x 4 marcusmae 3005  80 Dec 11 02:23 cmds\ndrwxr-xr-x 2 marcusmae 3005 120 Dec 11 02:23 core\n-rw-r--r-- 1 marcusmae 3005 249 Dec 11 02:23 lib.rs\n", "stderr": "", "exit": 0}

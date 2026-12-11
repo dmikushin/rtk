@@ -121,18 +121,20 @@ For how to write tests (fixtures, snapshots, token savings verification), see [d
 
 | Type | Where | Run With |
 |------|-------|----------|
-| **Unit tests** | `#[cfg(test)] mod tests` in each module | `cargo test` |
-| **Snapshot tests** | `#[cfg(test)]` create snapshots for filters modules | `cargo test` |
+| **Unit tests** | `gtest` in `test/`, mirroring `src/` | `./build/rtk_tests` |
+| **Integration tests** | `test/integration/` — they spawn the built `rtk` | the same binary |
+| **Parity** | `test/differential/` against the recorded Rust answers | `diffrun.py` |
 | **Smoke tests** | `scripts/test-all.sh` | `bash scripts/test-all.sh` |
-| **Integration tests** | `#[ignore]` tests requiring installed binary | `cargo test --ignored` |
 
 ### Pre-Commit Gate (mandatory)
 
 All of these must pass before a commit:
 
 ```bash
-cargo fmt --all --check && cargo clippy --all-targets && cargo test --all
-python3 tests/requirements/requirements.py target/release/rtk   # after cargo build --release
+cmake --build build --target rtk_tests -j && ./build/rtk_tests   # from the repository root
+python3 test/requirements/requirements.py build/rtk              # with build/ on PATH
+python3 test/differential/diffrun.py rewrite --rtk build/rtk \
+    --expect test/differential/rewrite_expected.jsonl
 ```
 
 ### Testing Checklist
@@ -142,7 +144,7 @@ python3 tests/requirements/requirements.py target/release/rtk   # after cargo bu
 - [ ] >=20% reduction in bash output verified (measured with RTK's token estimator, not a real tokenizer)
 - [ ] Any truncated list has a recovery hint (`force_tee_tail_hint` or `force_tee_hint`) and uses a `CAP_*` from `src/core/truncate.rs`
 - [ ] Edge cases covered
-- [ ] `cargo fmt --all --check && cargo clippy --all-targets && cargo test` passes
+- [ ] `./build/rtk_tests` passes and the differential corpora are unchanged
 - [ ] Manual test: run `rtk <cmd>` and inspect output
 
 ---

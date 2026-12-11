@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["log", "--pretty=format:%h %s (%ar) <%an>%n%b%n---END---", "-20"], "stdin": "", "stdout": "da4d0be e3 (5 seconds ago) <t>\n\n---END---\n35cd3ad e2 (5 seconds ago) <t>\n\n---END---\n92d8e6a e1 (5 seconds ago) <t>\n\n---END---\nb8f6410 base (5 seconds ago) <t>\n\n---END---\n17234cd f (11 seconds ago) <t>\n\n---END---", "stderr": "", "exit": 0}

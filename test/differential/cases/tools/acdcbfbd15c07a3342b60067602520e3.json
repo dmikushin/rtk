@@ -1,0 +1,1 @@
+{"tool": "du", "argv": ["-sh", "src"], "stdin": "", "stdout": "28K\tsrc\n", "stderr": "", "exit": 0}

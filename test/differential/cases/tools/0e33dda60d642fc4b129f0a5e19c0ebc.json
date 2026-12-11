@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["show", "--stat", "HEAD~2"], "stdin": "", "stdout": "commit 92d8e6afc8fef8c4f9dd295f3de51f00f182f3b2\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    e1\n\n src/core/utils.cpp | 1 +\n 1 file changed, 1 insertion(+)\n", "stderr": "", "exit": 0}

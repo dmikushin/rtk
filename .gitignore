@@ -72,5 +72,5 @@ claudedocs
 __pycache__/
 *.pyc
 
-# C++ build output (cmake -S cpp -B cpp/build)
-cpp/build/
+# Build output (cmake -S . -B build)
+build/

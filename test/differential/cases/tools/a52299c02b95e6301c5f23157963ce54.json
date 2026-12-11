@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["show", "--no-patch", "--stat", "--pretty=format:", "HEAD~3"], "stdin": "", "stdout": " src/core/utils.cpp | 3 +++\n 1 file changed, 3 insertions(+)\n", "stderr": "", "exit": 0}

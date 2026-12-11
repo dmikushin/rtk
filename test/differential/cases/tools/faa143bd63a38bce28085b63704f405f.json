@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["show", "--pretty=format:", "HEAD~3"], "stdin": "", "stdout": "diff --git a/src/core/utils.cpp b/src/core/utils.cpp\nnew file mode 100644\nindex 0000000..a92d664\n--- /dev/null\n+++ b/src/core/utils.cpp\n@@ -0,0 +1,3 @@\n+line 1\n+line 2\n+line 3\n", "stderr": "", "exit": 0}

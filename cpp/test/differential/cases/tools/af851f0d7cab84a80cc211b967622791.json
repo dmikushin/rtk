@@ -1,1 +1,0 @@
-{"tool": "ls", "argv": ["-l", "-R", "--", "src/cmds/git"], "stdin": "", "stdout": "src/cmds/git:\ntotal 4\n-rw-r--r-- 1 marcusmae 3005 282 Dec 10 23:36 git_cmd.rs\n", "stderr": "", "exit": 0}

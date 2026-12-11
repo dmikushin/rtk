@@ -1,1 +1,0 @@
-{"tool": "wc", "argv": ["src/core/runner.rs", "src/core/tee.rs", "src/core/utils.rs"], "stdin": "", "stdout": " 18  47 365 src/core/runner.rs\n  9  28 199 src/core/tee.rs\n 12  40 273 src/core/utils.rs\n 39 115 837 total\n", "stderr": "", "exit": 0}

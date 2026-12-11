@@ -1,1 +1,0 @@
-{"tool": "wc", "argv": ["-l", "src/core/utils.rs"], "stdin": "", "stdout": "12 src/core/utils.rs\n", "stderr": "", "exit": 0}

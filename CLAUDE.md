@@ -1,171 +1,104 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code when working in this repository.
 
 ## Project Overview
 
-**rtk (Rust Token Killer)** is a high-performance CLI proxy that minimizes LLM token consumption by filtering and compressing command outputs. It reduces bash output on common development operations (each filter must cut at least 20%; most cut far more) through smart filtering, grouping, truncation, and deduplication. All percentages in this repo measure bash output, not your bill.
+**rtk (Rust Token Killer)** is a command proxy that minimizes what an LLM reads:
+it runs a command, condenses its output — grouping, deduplication, truncation —
+and keeps the failures and the numbers. All percentages in this repo measure
+bash output, not your bill; there is no tokenizer, `core/tracking.cpp` estimates
+tokens as `bytes / 4`.
 
-This is dario's fork, cut down to `rtk rewrite` and the filters: no agent hook installers, no rtk-engine pipelines or plugins, no LLM proxy, no telemetry, no Claude history analytics. dario calls `rtk rewrite -- <cmd>` (exit 0 + rewritten command, or exit 1) and runs the result; `tests/requirements/requirements.py` is the black-box statement of what it needs. Filter work from upstream rtk-ai/rtk is taken over by cherry-picking. RTK ships no tokenizer (`src/core/tracking.rs` estimates tokens as `bytes / 4`), so the ratios are reliable but the absolute token counts are approximate.
+This is dario's fork, written in C++20: `rtk rewrite` and the filters it routes
+to, and nothing else. Upstream's agent hook installers, compression engine,
+pipelines, plugins, LLM proxy and telemetry are not here. dario calls
+`rtk rewrite -- <cmd>` (exit 0 and a rewritten command, or exit 1) and runs the
+result; `test/requirements/requirements.py` is the black-box statement of what
+it needs.
 
-### Name Collision Warning
+The tree is a translation of upstream's Rust, file for file. `PORTING.md` is the
+contract: same names, same literals, same order, no redesign. Filter work from
+upstream is taken over by cherry-picking, then translated the same way.
 
-**Two different "rtk" projects exist:**
-- This project: Rust Token Killer (rtk-ai/rtk)
-- reachingforthejack/rtk: Rust Type Kit (DIFFERENT - generates Rust types)
-
-**Verify correct installation:**
-```bash
-rtk --version  # Any current version; the check that matters is the next line
-rtk gain       # Should show token savings stats (NOT "command not found")
-```
-
-If `rtk gain` fails, you have the wrong package installed.
-
-## Development Commands
-
-> **Note**: If rtk is installed, prefer `rtk <cmd>` over raw commands for token-optimized output.
-> All commands work with passthrough support even for subcommands rtk doesn't specifically handle.
-
-### Build & Run
-```bash
-cargo build                   # raw
-rtk cargo build               # preferred (token-optimized)
-cargo build --release         # release build (optimized)
-cargo run -- <command>        # run directly
-cargo install --path .        # install locally
-```
-
-### Testing
-```bash
-cargo test                    # all tests
-rtk cargo test                # preferred (token-optimized)
-cargo test <test_name>        # specific test
-cargo test <module_name>::    # module tests
-cargo test -- --nocapture     # with stdout
-bash scripts/test-all.sh      # smoke tests (installed binary required)
-```
-
-### Linting & Quality
-```bash
-cargo check                   # check without building
-cargo fmt                     # format code
-cargo clippy --all-targets    # all clippy lints
-rtk cargo clippy --all-targets # preferred
-```
-
-### Pre-commit Gate
-```bash
-cargo fmt --all && cargo clippy --all-targets && cargo test --all
-```
-
-### Package Building
-```bash
-cargo deb                     # DEB package (needs cargo-deb)
-cargo generate-rpm            # RPM package (needs cargo-generate-rpm, after release build)
-```
-
-## Architecture
-
-rtk uses a **command proxy architecture**: `main.rs` routes CLI commands via a Clap `Commands` enum to specialized filter modules in `src/cmds/*/`, each of which executes the underlying command and compresses its output. Token savings are tracked in SQLite via `src/core/tracking.rs`.
-
-For the full architecture, component details, and module development patterns, see:
-- [ARCHITECTURE.md](docs/contributing/ARCHITECTURE.md) — System design, module organization, filtering strategies, error handling
-- [docs/contributing/TECHNICAL.md](docs/contributing/TECHNICAL.md) — End-to-end flow, folder map, rewrite, filter pipeline
-
-Module responsibilities are documented in each folder's `README.md` and each file's `//!` doc header. Browse `src/cmds/*/` to discover available filters.
-
-Supported ecosystems: git/gh/gt, cargo, go/golangci-lint, npm/pnpm/npx, ruff/pytest/pip/mypy, rspec/rubocop/rake, dotnet, playwright/vitest/jest, docker/kubectl/aws, gradlew/mvn, php/artisan/phpunit/phpstan/pest.
-
-### Bypass Mode
-
-**Purpose**: Execute commands without filtering but track usage for metrics.
-
-**Usage**: `rtk bypass <command> [args...]`
-
-**Benefits**:
-- **Bypass RTK filtering**: Workaround bugs or get full unfiltered output
-- **Track usage metrics**: Measure which commands Claude uses most (visible in `rtk gain --history`)
-- **Guaranteed compatibility**: Always works even if RTK doesn't implement the command
-
-**Examples**:
-```bash
-rtk bypass git log --oneline -20    # Full git log output (no truncation)
-rtk bypass npm install express      # Raw npm output (no filtering)
-rtk bypass curl https://api.example.com/data  # Any command works
-```
-
-All bypassed commands appear in `rtk gain --history` with 0% bash output reduction (input = output).
-
-## Coding Rules
-
-Rust patterns, error handling, and anti-patterns are defined in `.claude/rules/rust-patterns.md` (auto-loaded into context). Key points:
-
-- **anyhow::Result** everywhere, always `.context("description")?`
-- **No unwrap()** in production code
-- **`LazyLock` statics** for all regex (never compile on every function call)
-- **Fallback pattern**: if filter fails, execute raw command unchanged
-- **No async**: single-threaded by design (startup <10ms)
-- **Exit code propagation**: `std::process::exit(code)` on child failure
-
-Testing strategy and performance targets are defined in `.claude/rules/cli-testing.md` (auto-loaded). Key targets: <10ms for `rtk rewrite` and filter startup, ≥20% reduction in bash output bytes per filter (the CONTRIBUTING.md floor). Binary size is tracked there against a measured breakdown rather than a fixed ceiling.
-
-For contribution workflow and design philosophy, see [CONTRIBUTING.md](CONTRIBUTING.md). For the step-by-step filter implementation checklist, see [src/cmds/README.md](src/cmds/README.md#adding-a-new-command-filter).
-
-## Build Verification (Mandatory)
-
-**CRITICAL**: After ANY Rust file edits, ALWAYS run the full quality check pipeline before committing:
+## Build and test
 
 ```bash
-cargo fmt --all && cargo clippy --all-targets && cargo test --all
+git submodule update --init --recursive   # third_party/
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target rtk -j        # -> build/rtk
+cmake --build build --target rtk_tests -j
+./build/rtk_tests                          # from the repository root
 ```
 
-**Rules**:
-- Never commit code that hasn't passed all 3 checks
-- Fix ALL clippy warnings before moving on (zero tolerance)
-- If build fails, fix it immediately before continuing to next task
-
-**Performance verification** (for filter changes):
-```bash
-hyperfine 'rtk git log -10' --warmup 3          # before
-cargo build --release
-hyperfine 'target/release/rtk git log -10' --warmup 3  # after (should be <10ms)
-```
-
-## Working Directory Confirmation
-
-**ALWAYS confirm working directory before starting any work**:
+`-DRTK_BUILD_TESTS=OFF` skips the suite (dario's build uses it). A restricted
+build compiles only what one change needs, and can reuse prebuilt dependencies:
 
 ```bash
-pwd  # Verify you're in the rtk project root
-git branch  # Verify correct branch (main, feature/*, etc.)
+cmake -S . -B /tmp/rtk-one -DRTK_PREBUILT_DEPS=/path/to/prebuilt \
+      -DRTK_ONLY='src/core/router.cpp' -DRTK_ONLY_TESTS='test/core/router_test.cpp'
 ```
 
-**Never assume** which project to work in. Always verify before file operations.
+## Mandatory before any commit
 
-## Avoiding Rabbit Holes
+```bash
+cargo_does_not_apply=1                     # there is no cargo here
+cmake --build build --target rtk_tests -j && ./build/rtk_tests
+python3 test/requirements/requirements.py build/rtk   # with build/ on PATH
+python3 test/differential/diffrun.py rewrite --rtk build/rtk \
+    --expect test/differential/rewrite_expected.jsonl
+```
 
-**Stay focused on the task**. Do not make excessive operations to verify external APIs, documentation, or edge cases unless explicitly asked.
+Zero compiler warnings: the build uses `-Wall -Wextra`. A change to a filter is
+measured, not asserted — the differential corpus is how.
 
-**Rule**: If verification requires more than 3-4 exploratory commands, STOP and ask the user whether to continue or trust available info.
+## Layout
 
-**Examples of rabbit holes to avoid**:
-- Excessive regex pattern testing (trust snapshot tests, don't manually verify 20 edge cases)
-- Deep diving into external command documentation (use fixtures, don't research git/cargo internals)
-- Over-testing cross-platform behavior (test macOS + Linux, trust CI for Windows)
-- Verifying API signatures across multiple crate versions (use docs.rs if needed, don't clone repos)
+```
+src/
+├── main.cpp                 ← entry: records argv, resets SIGPIPE, calls rtk::entry
+├── cli.cpp                  ← the command line: parsing (clap's behaviour, by hand)
+├── cli_dispatch.cpp         ← run_cli / run_run / run_bypass / run_fallback
+├── compat/                  ← Rust's std and the crates rtk used, with their semantics
+├── core/                    ← config, tracking, tracking DB, recall store, tee,
+│                              stream, runner, TOML filter engine, arg_tokenizer,
+│                              shell, utils, test_isolation (RTK_TEST only)
+├── cmds/<ecosystem>/        ← the filters, one file per tool
+├── discover/                ← lexer, rules, registry: what `rtk rewrite` decides
+├── hooks/                   ← rtk rewrite, trust/untrust, rtk verify
+├── analytics/               ← rtk gain (and its FTXUI dashboard)
+├── parser/                  ← shared result shapes for test/lint output
+├── filters/*.toml           ← declarative filters, embedded at build time
+└── text/                    ← string primitives shared by everything
+```
 
-**When to stop and ask**:
-- "Should I research X external API behavior?" → ASK if it requires >3 commands
-- "Should I test Y edge case?" → ASK if not mentioned in requirements
-- "Should I verify Z across N platforms?" → ASK if N > 2
+`test/` mirrors `src/`; `test/integration/` holds the tests that spawn the built
+binary (they skip when there is no binary, as in a restricted build).
+`test/support/` has the shared helpers: `fixture.hpp` for `include_str!` files,
+`integration.hpp` for `tests/common/mod.rs`.
 
-## Plan Execution Protocol
+## Rules
 
-When user provides a numbered plan (QW1-QW4, Phase 1-5, sprint tasks, etc.):
+- **No `unwrap`-style panics in production code.** `rtk::panic` exists for the
+  paths Rust panics on; everywhere else return `rtk::Result`.
+- **Errors carry context**, as `anyhow` did: `.context("…")` on the way out,
+  `RTK_TRY(…)` for `?`.
+- **No async**, single-threaded except where Rust used threads (`core::stream`,
+  the TUI).
+- **A filter never blocks the user**: if filtering fails, pass the raw output
+  through (`runner::emit_guarded` and the fallback pattern).
+- **Exit codes are the command's**, propagated, never swallowed.
+- **Regexes are compiled once**: a function-local `static const rtk::Regex`, the
+  `LazyLock` the Rust had.
+- Windows is not supported; the code that existed for it was dropped rather than
+  translated.
 
-1. **Execute sequentially**: Follow plan order unless explicitly told otherwise
-2. **Commit after each logical step**: One commit per completed phase/task
-3. **Never skip or reorder**: If a step is blocked, report it and ask before proceeding
-4. **Track progress**: Use task list (TaskCreate/TaskUpdate) for plans with 3+ steps
-5. **Validate assumptions**: Before starting, verify all referenced file paths exist and working directory is correct
+## Useful commands
+
+```bash
+rtk --help                       # every subcommand
+rtk gain                         # what the filters saved, from the local DB
+rtk gain --recalls               # how often a cap sent a reader back
+rtk trust                        # enable your own TOML filters
+rtk rewrite -- 'git status'      # what a caller gets
+```

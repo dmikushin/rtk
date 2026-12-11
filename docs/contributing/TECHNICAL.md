@@ -330,14 +330,14 @@ Tests live **in the module file itself** inside a `#[cfg(test)] mod tests` block
 
 **1. Create a fixture from real command output** (not synthetic data):
 ```bash
-kubectl get pods > tests/fixtures/kubectl_pods_raw.txt
+kubectl get pods > test/fixtures/kubectl_pods_raw.txt
 ```
 
 **2. Write your test in the same module file** (`#[cfg(test)] mod tests`):
 ```rust
 #[test]
 fn test_my_filter() {
-    let input = include_str!("../tests/fixtures/my_cmd_raw.txt");
+    let input = include_str!("../test/fixtures/my_cmd_raw.txt");
     let output = filter_my_cmd(input);
     assert!(output.contains("expected content"));
     assert!(!output.contains("noise line"));
@@ -348,7 +348,7 @@ fn test_my_filter() {
 ```rust
 #[test]
 fn test_my_filter_savings() {
-    let input = include_str!("../tests/fixtures/my_cmd_raw.txt");
+    let input = include_str!("../test/fixtures/my_cmd_raw.txt");
     let output = filter_my_cmd(input);
     let savings = 100.0 - (count_tokens(&output) as f64 / count_tokens(input) as f64 * 100.0);
     assert!(savings >= 20.0, "Expected >=20% savings, got {:.1}%", savings);
@@ -367,7 +367,7 @@ tests/
 ```
 
 - **Unit tests**: `#[cfg(test)] mod tests` embedded in each module
-- **Fixtures**: real command output in `tests/fixtures/`
+- **Fixtures**: real command output in `test/fixtures/`
 - **Integration tests**: `#[ignore]` attribute, run with `cargo test --ignored`
 
 > For testing requirements, pre-commit gate, and PR checklist, see [CONTRIBUTING.md — Testing](../../CONTRIBUTING.md#testing).

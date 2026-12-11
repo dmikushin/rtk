@@ -1,0 +1,1 @@
+{"tool": "git", "argv": ["log", "--oneline", "-15"], "stdin": "", "stdout": "da4d0be e3\n35cd3ad e2\n92d8e6a e1\nb8f6410 base\n17234cd f\n", "stderr": "", "exit": 0}

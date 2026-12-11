@@ -1,0 +1,629 @@
+[
+ {
+  "cmd": "git status",
+  "rewrite": "rtk git status",
+  "rewrite_exit": 0,
+  "ran": "rtk git status",
+  "stdout": "* master\nclean \u2014 nothing to commit\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "status"
+    ]
+   },
+   {
+    "tool": "git",
+    "argv": [
+     "status",
+     "--porcelain",
+     "-b"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git log -20",
+  "rewrite": "rtk git log -20",
+  "rewrite_exit": 0,
+  "ran": "rtk git log -20",
+  "stdout": "da4d0be e3 (5 seconds ago) <t>\n35cd3ad e2 (5 seconds ago) <t>\n92d8e6a e1 (5 seconds ago) <t>\nb8f6410 base (5 seconds ago) <t>\n17234cd f (11 seconds ago) <t>\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "log",
+     "--pretty=format:%h %s (%ar) <%an>%n%b%n---END---",
+     "-20"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git log --oneline -15",
+  "rewrite": "rtk git log --oneline -15",
+  "rewrite_exit": 0,
+  "ran": "rtk git log --oneline -15",
+  "stdout": "da4d0be e3\n35cd3ad e2\n92d8e6a e1\nb8f6410 base\n17234cd f\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "log",
+     "--oneline",
+     "-15"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git log --stat -5",
+  "rewrite": "rtk git log --stat -5",
+  "rewrite_exit": 0,
+  "ran": "rtk git log --stat -5",
+  "stdout": "commit da4d0be0c8e01a260da9c442bb76da0818b3613e\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    e3\n\n src/core/utils.cpp | 1 +\n 1 file changed, 1 insertion(+)\n\ncommit 35cd3ad1c54396640e4532d10b39775f08867a7e\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    e2\n\n src/core/utils.cpp | 1 +\n 1 file changed, 1 insertion(+)\n\ncommit 92d8e6afc8fef8c4f9dd295f3de51f00f182f3b2\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    e1\n\n src/core/utils.cpp | 1 +\n 1 file changed, 1 insertion(+)\n\ncommit b8f64108d91f71223659c97a25c98ea9f3ac9dad\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    base\n\n src/core/utils.cpp | 3 +++\n 1 file changed, 3 insertions(+)\n\ncommit 17234cdf3cf1cdf3cfdf28980d862a5f227cc999\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:06 2026 +0100\n\n    f\n\n Cargo.toml                          |  9 +++++++++\n src/cmds/git/git_cmd.rs             | 18 ++++++++++++++++++\n src/cmds/system/search.rs           |  6 ++++++\n src/core/runner.rs                  | 18 ++++++++++++++++++\n src/core/tee.rs                     |  9 +++++++++\n src/core/utils.rs                   |  9 +++++++++\n src/lib.rs                          | 16 ++++++++++++++++\n test/fixtures/glab_mr_list_raw.json | 32 ++++++++++++++++++++++++++++++++\n 8 files changed, 117 insertions(+)\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "log",
+     "--stat",
+     "-5"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git show HEAD~3",
+  "rewrite": "rtk git show HEAD~3",
+  "rewrite_exit": 0,
+  "ran": "rtk git show HEAD~3",
+  "stdout": "b8f6410 base (5 seconds ago) <t>\nsrc/core/utils.cpp | 3 +++\n 1 file changed, 3 insertions(+)\n\nsrc/core/utils.cpp\n@@ -0,0 +1,3 @@\n+line 1\n+line 2\n+line 3\n  +3 -0\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "show",
+     "HEAD~3"
+    ]
+   },
+   {
+    "tool": "git",
+    "argv": [
+     "show",
+     "--no-patch",
+     "--pretty=format:%h %s (%ar) <%an>",
+     "HEAD~3"
+    ]
+   },
+   {
+    "tool": "git",
+    "argv": [
+     "show",
+     "--no-patch",
+     "--stat",
+     "--pretty=format:",
+     "HEAD~3"
+    ]
+   },
+   {
+    "tool": "git",
+    "argv": [
+     "show",
+     "--pretty=format:",
+     "HEAD~3"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git show --stat HEAD~2",
+  "rewrite": "rtk git show --stat HEAD~2",
+  "rewrite_exit": 0,
+  "ran": "rtk git show --stat HEAD~2",
+  "stdout": "commit 92d8e6afc8fef8c4f9dd295f3de51f00f182f3b2\nAuthor: t <t@t>\nDate:   Fri Dec 11 03:23:12 2026 +0100\n\n    e1\n\n src/core/utils.cpp | 1 +\n 1 file changed, 1 insertion(+)\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "show",
+     "--stat",
+     "HEAD~2"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git diff HEAD~10 HEAD~5 -- src/core",
+  "rewrite": "rtk git diff HEAD~10 HEAD~5 -- src/core",
+  "rewrite_exit": 0,
+  "ran": "rtk git diff HEAD~10 HEAD~5 -- src/core",
+  "stdout": "",
+  "stderr": "fatal: bad revision 'HEAD~10'\n",
+  "exit": 128,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "diff",
+     "HEAD~10",
+     "HEAD~5",
+     "--",
+     "src/core"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git diff --stat HEAD~20 HEAD~10",
+  "rewrite": "rtk git diff --stat HEAD~20 HEAD~10",
+  "rewrite_exit": 0,
+  "ran": "rtk git diff --stat HEAD~20 HEAD~10",
+  "stdout": "",
+  "stderr": "fatal: ambiguous argument 'HEAD~20': unknown revision or path not in the working tree.\nUse '--' to separate paths from revisions, like this:\n'git <command> [<revision>...] -- [<file>...]'\n",
+  "exit": 128,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "diff",
+     "--stat",
+     "HEAD~20",
+     "HEAD~10"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git branch -a",
+  "rewrite": "rtk git branch -a",
+  "rewrite_exit": 0,
+  "ran": "rtk git branch -a",
+  "stdout": "* master\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "branch",
+     "--no-color",
+     "-a"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git ls-tree -r HEAD --name-only",
+  "rewrite": "rtk git ls-tree -r HEAD --name-only",
+  "rewrite_exit": 0,
+  "ran": "rtk git ls-tree -r HEAD --name-only",
+  "stdout": "./ Cargo.toml\nsrc/cmds/git/ git_cmd.rs\nsrc/cmds/system/ search.rs\nsrc/core/ runner.rs tee.rs utils.cpp utils.rs\nsrc/ lib.rs\ntest/fixtures/ glab_mr_list_raw.json\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "ls-tree",
+     "-r",
+     "HEAD",
+     "--name-only"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "git blame -L 1,40 src/core/utils.rs",
+  "rewrite": "",
+  "rewrite_exit": 1,
+  "ran": "git blame -L 1,40 src/core/utils.rs",
+  "stdout": "^17234cd (t 2026-12-11 03:23:06 +0100 1) //! Shared helpers.\n^17234cd (t 2026-12-11 03:23:06 +0100 2) \n^17234cd (t 2026-12-11 03:23:06 +0100 3) pub fn strip_ansi(text: &str) -> String {\n^17234cd (t 2026-12-11 03:23:06 +0100 4)     text.replace(\"\\u{1b}[0m\", \"\")\n^17234cd (t 2026-12-11 03:23:06 +0100 5) }\n^17234cd (t 2026-12-11 03:23:06 +0100 6) \n^17234cd (t 2026-12-11 03:23:06 +0100 7) pub fn truncate(text: &str, max: usize) -> String {\n^17234cd (t 2026-12-11 03:23:06 +0100 8)     if text.chars().count() <= max { text.to_string() } else { text.chars().take(max).collect() }\n^17234cd (t 2026-12-11 03:23:06 +0100 9) }\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "git",
+    "argv": [
+     "blame",
+     "-L",
+     "1,40",
+     "src/core/utils.rs"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "ls -la src",
+  "rewrite": "rtk ls -la src",
+  "rewrite_exit": 0,
+  "ran": "rtk ls -la src",
+  "stdout": "755  cmds/\n755  core/\n644  lib.rs  249B\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "ls",
+    "argv": [
+     "-la",
+     "src"
+    ]
+   },
+   {
+    "tool": "ls",
+    "argv": [
+     "-la",
+     "--",
+     "src"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "ls -R src/cmds/git",
+  "rewrite": "rtk ls -R src/cmds/git",
+  "rewrite_exit": 0,
+  "ran": "rtk ls -R src/cmds/git",
+  "stdout": "src/cmds/git:\ngit_cmd.rs\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "ls",
+    "argv": [
+     "-R",
+     "src/cmds/git"
+    ]
+   },
+   {
+    "tool": "ls",
+    "argv": [
+     "-l",
+     "-R",
+     "--",
+     "src/cmds/git"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "find src -name '*.toml'",
+  "rewrite": "rtk find src -name '*.toml'",
+  "rewrite_exit": 0,
+  "ran": "rtk find src -name '*.toml'",
+  "stdout": "",
+  "stderr": "",
+  "exit": 0,
+  "tools": []
+ },
+ {
+  "cmd": "find . -type f -name '*.rs' -path '*cmds*'",
+  "rewrite": "rtk find . -type f -name '*.rs' -path '*cmds*'",
+  "rewrite_exit": 0,
+  "ran": "rtk find . -type f -name '*.rs' -path '*cmds*'",
+  "stdout": "src/cmds/git/git_cmd.rs\nsrc/cmds/system/search.rs\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "find",
+    "argv": [
+     ".",
+     "(",
+     "-type",
+     "f",
+     "-name",
+     "*.rs",
+     "-path",
+     "*cmds*",
+     ")",
+     "-print0"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "grep -rn LazyLock src/core",
+  "rewrite": "rtk grep -rn LazyLock src/core",
+  "rewrite_exit": 0,
+  "ran": "rtk grep -rn LazyLock src/core",
+  "stdout": "",
+  "stderr": "",
+  "exit": 1,
+  "tools": [
+   {
+    "tool": "grep",
+    "argv": [
+     "-n",
+     "-H",
+     "-I",
+     "--null",
+     "-rn",
+     "-e",
+     "LazyLock",
+     "--",
+     "src/core"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "grep -rn 'fn run' src/cmds/git",
+  "rewrite": "rtk grep -rn 'fn run' src/cmds/git",
+  "rewrite_exit": 0,
+  "ran": "rtk grep -rn 'fn run' src/cmds/git",
+  "stdout": "src/cmds/git/git_cmd.rs:5:pub fn run_status(args: &[String]) -> Result<i32> {\nsrc/cmds/git/git_cmd.rs:10:pub fn run_log(args: &[String]) -> Result<i32> {\nsrc/cmds/git/git_cmd.rs:15:pub fn run_diff(args: &[String]) -> Result<i32> {\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "grep",
+    "argv": [
+     "-n",
+     "-H",
+     "-I",
+     "--null",
+     "-rn",
+     "-e",
+     "fn run",
+     "--",
+     "src/cmds/git"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "rg -n 'pub fn' src/core/tee.rs",
+  "rewrite": "rtk rg -n 'pub fn' src/core/tee.rs",
+  "rewrite_exit": 0,
+  "ran": "rtk rg -n 'pub fn' src/core/tee.rs",
+  "stdout": "3:pub fn tee_and_hint(_raw: &str, _command: &str, _exit: i32) -> Option<String> {\n7:pub fn force_tee_hint(_raw: &str, _command: &str) -> Option<String> {\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "rg",
+    "argv": [
+     "-n",
+     "--with-filename",
+     "--null",
+     "-n",
+     "-e",
+     "pub fn",
+     "--",
+     "src/core/tee.rs"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "tree src/cmds",
+  "rewrite": "rtk tree src/cmds",
+  "rewrite_exit": 0,
+  "ran": "rtk tree src/cmds",
+  "stdout": "",
+  "stderr": "stub: tree not installed\n",
+  "exit": 127,
+  "tools": [
+   {
+    "tool": "tree",
+    "argv": [
+     "-I",
+     "node_modules|.git|target|__pycache__|.next|dist|build|.cache|.turbo|.vercel|.pytest_cache|.mypy_cache|.tox|.venv|venv|env|coverage|.nyc_output|.DS_Store|Thumbs.db|.idea|.vscode|.vs|*.egg-info|.eggs",
+     "src/cmds"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "wc -l src/core/utils.rs",
+  "rewrite": "rtk wc -l src/core/utils.rs",
+  "rewrite_exit": 0,
+  "ran": "rtk wc -l src/core/utils.rs",
+  "stdout": "9\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "wc",
+    "argv": [
+     "-l",
+     "src/core/utils.rs"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "wc src/core/*.rs",
+  "rewrite": "rtk wc src/core/*.rs",
+  "rewrite_exit": 0,
+  "ran": "rtk wc src/core/*.rs",
+  "stdout": "18L 47W 365B runner.rs\n9L 28W 199B tee.rs\n9L 34W 252B utils.rs\n\u03a3 36L 109W 816B\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "wc",
+    "argv": [
+     "src/core/runner.rs",
+     "src/core/tee.rs",
+     "src/core/utils.rs"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "cat Cargo.toml",
+  "rewrite": "rtk read Cargo.toml",
+  "rewrite_exit": 0,
+  "ran": "rtk read Cargo.toml",
+  "stdout": "[package]\nname = \"rtk-fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nregex = \"1\"\nanyhow = \"1\"\nserde = { version = \"1\", features = [\"derive\"] }\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": []
+ },
+ {
+  "cmd": "head -40 src/core/runner.rs",
+  "rewrite": "rtk read src/core/runner.rs --head-lines 40",
+  "rewrite_exit": 0,
+  "ran": "rtk read src/core/runner.rs --head-lines 40",
+  "stdout": "//! Command execution skeleton.\n\nuse std::process::Command;\n\npub struct RunOptions {\n    pub capture_stdout: bool,\n}\n\nimpl Default for RunOptions {\n    fn default() -> Self {\n        Self { capture_stdout: true }\n    }\n}\n\npub fn run(mut cmd: Command, _opts: RunOptions) -> std::io::Result<i32> {\n    let status = cmd.status()?;\n    Ok(status.code().unwrap_or(1))\n}\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": []
+ },
+ {
+  "cmd": "tail -n 30 src/lib.rs",
+  "rewrite": "rtk read src/lib.rs --tail-lines 30",
+  "rewrite_exit": 0,
+  "ran": "rtk read src/lib.rs --tail-lines 30",
+  "stdout": "//! A stand-in crate the differential corpus runs its commands against.\n\npub mod core;\npub mod cmds;\n\npub fn entry() -> i32 {\n    0\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn entry_returns_zero() {\n        assert_eq!(super::entry(), 0);\n    }\n}\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": []
+ },
+ {
+  "cmd": "cat src/core/utils.rs | head -20",
+  "rewrite": "",
+  "rewrite_exit": 1,
+  "ran": "cat src/core/utils.rs | head -20",
+  "stdout": "//! Shared helpers.\n\npub fn strip_ansi(text: &str) -> String {\n    text.replace(\"\\u{1b}[0m\", \"\")\n}\n\npub fn truncate(text: &str, max: usize) -> String {\n    if text.chars().count() <= max { text.to_string() } else { text.chars().take(max).collect() }\n}\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "cat",
+    "argv": [
+     "src/core/utils.rs"
+    ]
+   },
+   {
+    "tool": "head",
+    "argv": [
+     "-20"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "ps -eo pid,comm --sort=pid",
+  "rewrite": "rtk ps -eo pid,comm --sort=pid",
+  "rewrite_exit": 0,
+  "ran": "rtk ps -eo pid,comm --sort=pid",
+  "stdout": "    PID COMMAND\n      1 systemd\n      2 kthreadd\n      3 pool_workqueue_release\n      4 kworker/R-rcu_gp\n      5 kworker/R-sync_wq\n      6 kworker/R-kvfree_rcu_reclaim\n      7 kworker/R-slub_flushwq\n      8 kworker/R-netns\n     10 kworker/0:0H-kblockd\n     13 kworker/R-mm_percpu_wq\n     15 ksoftirqd/0\n     16 rcu_preempt\n     17 rcub/0\n     18 rcu_exp_par_gp_kthread_worker/0\n     19 rcu_exp_gp_kthread_worker\n     20 migration/0\n     21 kprobe-optimizer\n     22 idle_inject/0\n     23 cpuhp/0\n     24 cpuhp/1\n     25 idle_inject/1\n     26 migration/1\n     27 ksoftirqd/1\n     29 kworker/1:0H-kblockd\n     30 cpuhp/2\n     31 idle_inject/2\n     32 migration/2\n     33 ksoftirqd/2\n     35 kworker/2:0H-kblockd\n... (577 lines truncated)\n[+577 hidden: rtk recall 815e910a948531e0]\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "ps",
+    "argv": [
+     "-eo",
+     "pid,comm",
+     "--sort=pid"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "df -h",
+  "rewrite": "rtk df -h",
+  "rewrite_exit": 0,
+  "ran": "rtk df -h",
+  "stdout": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda2       3.7T  1.1T  2.6T  29% /\ndevtmpfs         32G     0   32G   0% /dev\ntmpfs            32G  378M   31G   2% /dev/shm\nefivarfs        154K   64K   86K  43% /sys/firmware/efi/efivars\ntmpfs            13G  2.4M   13G   1% /run\nnone            1.0M     0  1.0M   0% /run/credentials/systemd-journald.service\n/dev/sda2       3.7T  1.1T  2.6T  29% /home\n/dev/sda2       3.7T  1.1T  2.6T  29% /root\n/dev/sda2       3.7T  1.1T  2.6T  29% /srv\n/dev/sda2       3.7T  1.1T  2.6T  29% /var/cache\n/dev/sda2       3.7T  1.1T  2.6T  29% /var/log\n/dev/sda2       3.7T  1.1T  2.6T  29% /var/tmp\n/dev/sda1       300M  145M  155M  49% /efi\ntmpfs            32G  8.7G   23G  28% /tmp\nnone            1.0M     0  1.0M   0% /run/credentials/systemd-resolved.service\ntmpfs           6.3G  4.3M  6.3G   1% /run/user/1000\nnone            1.0M     0  1.0M   0% /run/credentials/getty@tty1.service\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "df",
+    "argv": [
+     "-h"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "du -sh src",
+  "rewrite": "rtk du -sh src",
+  "rewrite_exit": 0,
+  "ran": "rtk du -sh src",
+  "stdout": "28K\tsrc\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "du",
+    "argv": [
+     "-sh",
+     "src"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "cargo metadata --no-deps --format-version 1",
+  "rewrite": "",
+  "rewrite_exit": 1,
+  "ran": "cargo metadata --no-deps --format-version 1",
+  "stdout": "{\"packages\":[{\"name\":\"rtk-fixture\",\"version\":\"0.1.0\",\"id\":\"path+file:///tmp/rtk-fix-work#rtk-fixture@0.1.0\",\"license\":null,\"license_file\":null,\"description\":null,\"source\":null,\"dependencies\":[{\"name\":\"anyhow\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"regex\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"derive\"],\"target\":null,\"registry\":null}],\"targets\":[{\"kind\":[\"lib\"],\"crate_types\":[\"lib\"],\"name\":\"rtk_fixture\",\"src_path\":\"/tmp/rtk-fix-work/src/lib.rs\",\"edition\":\"2021\",\"doc\":true,\"doctest\":true,\"test\":true}],\"features\":{},\"manifest_path\":\"/tmp/rtk-fix-work/Cargo.toml\",\"metadata\":null,\"publish\":null,\"authors\":[],\"categories\":[],\"keywords\":[],\"readme\":null,\"repository\":null,\"homepage\":null,\"documentation\":null,\"edition\":\"2021\",\"links\":null,\"default_run\":null,\"rust_version\":null}],\"workspace_members\":[\"path+file:///tmp/rtk-fix-work#rtk-fixture@0.1.0\"],\"workspace_default_members\":[\"path+file:///tmp/rtk-fix-work#rtk-fixture@0.1.0\"],\"resolve\":null,\"target_directory\":\"/tmp/rtk-fix-work/target\",\"build_directory\":\"/tmp/rtk-fix-work/target\",\"version\":1,\"workspace_root\":\"/tmp/rtk-fix-work\",\"metadata\":null}\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "cargo",
+    "argv": [
+     "metadata",
+     "--no-deps",
+     "--format-version",
+     "1"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "jq . test/fixtures/glab_mr_list_raw.json",
+  "rewrite": "rtk jq . test/fixtures/glab_mr_list_raw.json",
+  "rewrite_exit": 0,
+  "ran": "rtk jq . test/fixtures/glab_mr_list_raw.json",
+  "stdout": "[\n  {\n    \"iid\": 314,\n    \"title\": \"feat(glab): add GitLab CLI (glab) command support\",\n    \"state\": \"opened\",\n    \"author\": {\n      \"username\": \"alice_dev\"\n    },\n    \"source_branch\": \"feat/glab-support\",\n    \"target_branch\": \"develop\",\n    \"head_pipeline\": {\n      \"id\": 98765,\n      \"status\": \"success\",\n      \"ref\": \"feat/glab-support\"\n    }\n  },\n  {\n    \"iid\": 313,\n    \"title\": \"fix(discover): count a command once\",\n    \"state\": \"merged\",\n    \"author\": {\n      \"username\": \"bob\"\n    },\n    \"source_branch\": \"fix/discover\",\n    \"target_branch\": \"develop\",\n    \"head_pipeline\": {\n      \"id\": 98100,\n      \"status\": \"success\",\n      \"ref\": \"fix/discover\"\n    }\n  }\n]\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "jq",
+    "argv": [
+     ".",
+     "test/fixtures/glab_mr_list_raw.json"
+    ]
+   }
+  ]
+ },
+ {
+  "cmd": "stat Cargo.toml",
+  "rewrite": "rtk stat Cargo.toml",
+  "rewrite_exit": 0,
+  "ran": "rtk stat Cargo.toml",
+  "stdout": "  File: Cargo.toml\n  Size: 156       \tBlocks: 8          IO Block: 4096   regular file\nAccess: (0644/-rw-r--r--)  Uid: ( 1000/marcusmae)   Gid: ( 3005/ UNKNOWN)\nAccess: 2026-12-11 02:23:19.110608646 +0000\nModify: 2026-12-11 02:23:06.928756512 +0000\nChange: 2026-12-11 02:23:06.928756512 +0000\n",
+  "stderr": "",
+  "exit": 0,
+  "tools": [
+   {
+    "tool": "stat",
+    "argv": [
+     "Cargo.toml"
+    ]
+   }
+  ]
+ }
+]
