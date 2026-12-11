@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -56,6 +57,42 @@ std::string class_of(const std::vector<std::string>& a) {
   return "verbatim";
 }
 
+/// Rust's working directory while these tests run.
+///
+/// `dispatch` reads a bare first token as a path when `Path::new(&args[0])
+/// .is_dir()` — a question about the *process's* working directory. Cargo runs
+/// the suite from the crate root, so `find src` is find syntax there and
+/// `Cargo.toml` is the file it is. This harness is launched from wherever the
+/// caller stands (the build directory under ctest), which is neither, and the
+/// same commands would then read `src` as a legacy name pattern. Rather than
+/// weaken the tests to whatever directory they happen to run in, each one that
+/// names one of those tokens runs in the crate root for its own lifetime:
+/// `RTK_SOURCE_ROOT` is `env!("CARGO_MANIFEST_DIR")`, the directory cargo
+/// gives a Rust test. It is entered on construction and left again on
+/// destruction, including on an early return.
+class InCrateRoot {
+ public:
+  InCrateRoot() {
+    std::error_code lost;
+    previous_ = std::filesystem::current_path(lost);
+    if (lost) rtk::panic(fmt::format("read the working directory: {}", lost.message()));
+    std::error_code failed;
+    std::filesystem::current_path(std::filesystem::path(RTK_SOURCE_ROOT), failed);
+    if (failed) {
+      rtk::panic(fmt::format("enter {}: {}", RTK_SOURCE_ROOT, failed.message()));
+    }
+  }
+  ~InCrateRoot() {
+    std::error_code ignored;
+    std::filesystem::current_path(previous_, ignored);
+  }
+  InCrateRoot(const InCrateRoot&) = delete;
+  InCrateRoot& operator=(const InCrateRoot&) = delete;
+
+ private:
+  std::filesystem::path previous_;
+};
+
 TEST(find_cmd, rtk_flags_before_actions_reach_find_so_it_refuses_them) {
   Dispatch first = dispatch(args({"*.rs", "src", "-delete", "-m", "1"})).value();
   const auto* verbatim = std::get_if<Dispatch::Verbatim>(&first.value);
@@ -75,6 +112,7 @@ TEST(find_cmd, rtk_flags_before_actions_reach_find_so_it_refuses_them) {
 }
 
 TEST(find_cmd, bare_directory_positional_is_a_path) {
+  const InCrateRoot crate_root;
   std::string tmp = rtk::core::test_isolation::tempdir().path().to_string_lossy();
   for (const std::vector<std::string>& a :
        std::vector<std::vector<std::string>>{{"src"}, {"src/"}, {"./src"}, {tmp}, {"."}}) {
@@ -85,6 +123,9 @@ TEST(find_cmd, bare_directory_positional_is_a_path) {
 }
 
 TEST(find_cmd, literal_name_that_is_not_a_directory_stays_a_pattern) {
+  // `Cargo.toml` is a file in the crate root too, so `is_dir` answers the same
+  // question wherever this runs; `README.md src` reaches its path through the
+  // legacy rewrite's own path slot, not through `is_dir("src")`.
   FindArgs p = parse_find_args({"Cargo.toml"}).value();
   EXPECT_EQ(p.pattern, "Cargo.toml");
   EXPECT_EQ(p.path, ".");
@@ -141,6 +182,7 @@ TEST(find_cmd, trailing_rtk_flags_are_peeled_in_every_class) {
 }
 
 TEST(find_cmd, subset_expressions_stay_native) {
+  const InCrateRoot crate_root;
   EXPECT_EQ(class_of({".", "-name", "*.rs", "-type", "f", "-maxdepth", "2"}), "native");
   EXPECT_EQ(class_of({"-name", "*.rs"}), "native");
   EXPECT_EQ(class_of({"src", "-iname", "README*"}), "native");
@@ -213,6 +255,7 @@ TEST(find_cmd, repeated_subset_predicates_go_to_find) {
 }
 
 TEST(find_cmd, subset_accepts_rtk_type_flag_and_iname) {
+  const InCrateRoot crate_root;
   FindArgs p = parse_find_args({"src", "-iname", "README*", "-t", "d", "--max", "3"}).value();
   EXPECT_EQ(p.path, "src");
   EXPECT_TRUE(p.case_insensitive);
@@ -292,6 +335,7 @@ TEST(find_cmd, parse_native_find_name) {
 }
 
 TEST(find_cmd, parse_native_find_name_and_type) {
+  const InCrateRoot crate_root;
   FindArgs parsed = parse_find_args({"src", "-name", "*.rs", "-type", "f"}).value();
   EXPECT_EQ(parsed.pattern, "*.rs");
   EXPECT_EQ(parsed.path, "src");

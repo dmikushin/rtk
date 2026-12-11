@@ -1177,7 +1177,11 @@ std::optional<bool> walk_exceeds_limit(const std::vector<std::string>& global_ar
   // shape. ANSI first: `color.ui=always` puts an escape in front of the rail.
   const std::string plain = rtk::core::utils::strip_ansi(captured.stdout);
   size_t shown = 0;
-  for (const std::string_view record : rtk::str::split(plain, std::string_view("\n\0", 2))) {
+  // Rust splits on a SET of characters, `split(['\n', '\0'])`; `split` here takes a single
+  // pattern string, and passing the two bytes as one matched nothing at all -- every probe
+  // counted no commits, so a diff-selected cap was never announced.
+  for (const std::string_view record : rtk::str::split_if(
+           plain, [](char32_t c) { return c == U'\n' || c == U'\0'; })) {
     if (is_commit_name(record)) shown += 1;
   }
   return shown > limit;

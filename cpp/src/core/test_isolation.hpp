@@ -304,13 +304,17 @@ inline constexpr std::array<std::string_view, 3> NAMES_RTK = {
     "rtk_bin(",
 };
 
-/// The two files allowed to name the binary: this module's `rtk_command` and
-/// the header that carries the patterns themselves. Rust's second constructor
-/// is `tests/common/mod.rs`; the C++ tree has no such twin yet, and the header
-/// spells [`NAMES_RTK`] out, so it takes that place.
-inline constexpr std::array<std::string_view, 2> CONSTRUCTORS = {
+/// The files allowed to name the binary. Rust's pair is `src/core/test_isolation/mod.rs`
+/// (the scan and [`rtk_command`]) with `tests/common/mod.rs` (its integration-test
+/// twin, which forwards to the same place); C++ splits the first into a source and
+/// a header, and the header both declares [`rtk_command`] and carries [`NAMES_RTK`]
+/// as literals, so both halves take its place. The second half is
+/// `cpp/test/support/integration.hpp`, whose header names it as the
+/// `tests/common/mod.rs` twin and which defines `rtk::test::rtk_command`.
+inline constexpr std::array<std::string_view, 3> CONSTRUCTORS = {
     "cpp/src/core/test_isolation.cpp",
     "cpp/src/core/test_isolation.hpp",
+    "cpp/test/support/integration.hpp",
 };
 
 /// The files allowed to resolve a user location or read the environment
