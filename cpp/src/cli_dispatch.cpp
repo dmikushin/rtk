@@ -184,12 +184,12 @@ std::pair<size_t, std::vector<std::string>> split_leading_negations(
 void require_single_script(const char* subcommand, const std::optional<std::string>& shell,
                            const std::vector<std::string>& command) {
   if (!shell.has_value() || command.size() == 1) return;
-  rtk::io::eprintln(
-      "error: {} value(s) provided for 1 value of '--shell' when the command is a single script\n\n"
-      "Usage: rtk {} [OPTIONS] [COMMAND]...",
-      0, subcommand);
-  // clap's `Error::exit()`: a usage error is status 2.
-  rtk::process_exit(2);
+  // clap's own wording, from `core::shell::SHELL_ARITY_MESSAGE`.
+  ParseError error;
+  error.kind = ParseErrorKind::Invalid;
+  error.message = std::string(rtk::core::shell::SHELL_ARITY_MESSAGE);
+  error.usage = fmt::format("Usage: rtk {} [OPTIONS] [COMMAND]...", subcommand);
+  print_error_and_exit(error);
 }
 
 /// Names a bypassed command for the tracking database: its program and the first
@@ -462,7 +462,7 @@ rtk::Result<int32_t> run_docker(const Docker& d, uint8_t verbose) {
               std::get<ComposeOther>(compose).args, verbose);
         } else {
           // DockerOther: an unaliased docker subcommand, passed through.
-          return cmds_ns::cloud::container::run(ContainerCmd::DockerPs, sub.args, verbose);
+          return cmds_ns::cloud::container::run_docker_passthrough(sub.args, verbose);
         }
       },
       d.command);
@@ -597,9 +597,9 @@ rtk::Result<int32_t> run_cli() {
           return run_pnpm(c, verbose);
         } else if constexpr (std::is_same_v<T, Err>) {
           require_single_script("err", c.shell, c.command);
-          RTK_TRY(cmds_ns::rust::runner::run_err(c.command, c.shell, verbose)
-                      .context("Failed to run err command"));
-          return 0;
+          // The command's own exit status is this subcommand's answer.
+          return RTK_TRY(cmds_ns::rust::runner::run_err(c.command, c.shell, verbose)
+                             .context("Failed to run err command"));
         } else if constexpr (std::is_same_v<T, Test>) {
           require_single_script("test", c.shell, c.command);
           if (!c.shell.has_value() && is_native_test_expression(c.command)) {
@@ -1133,13 +1133,11 @@ rtk::Result<int32_t> run_fallback(const ParseError& error) {
   }
   const std::vector<std::string> args(first, raw_args.end());
   if (args.empty() || std::string_view(args.front()).starts_with('-')) {
-    rtk::io::eprint("{}", error.message.empty() ? std::string(error.usage) : error.message);
-    rtk::process_exit(2);
+    print_error_and_exit(error);
   }
   for (const std::string_view meta : rtk::core::constants::RTK_META_COMMANDS) {
     if (args[0] == meta) {
-      rtk::io::eprint("{}", error.message.empty() ? std::string(error.usage) : error.message);
-      rtk::process_exit(2);
+      print_error_and_exit(error);
     }
   }
   const std::string raw_command = [&] {

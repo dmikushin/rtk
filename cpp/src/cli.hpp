@@ -400,6 +400,10 @@ struct ParseOutcome {
   bool ok() const { return cli.has_value(); }
 };
 
+/// Prints a rejected command line the way clap does: the error, the usage, and
+/// the hint. Exits 2 — the status clap's `Error::exit()` uses.
+[[noreturn]] void print_error_and_exit(const ParseError& error);
+
 /// `try_parse_cli_from`: `argv[0]` is the program name.
 ParseOutcome try_parse_cli(const std::vector<std::string>& argv);
 
